@@ -1,0 +1,11 @@
+[package]
+name = "sddm-studio-helper"
+description = "The part of SDDM Studio that runs as root"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64 = "0.22"
+serde_json = { version = "1", features = ["preserve_order"] }

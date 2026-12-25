@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Start the popup that asks for your password when an app needs administrator rights.
+# Uses GNOME's, or KDE's if that is the one installed. Only one can run at a time.
+set -uo pipefail
+agents=(
+    /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
+    /usr/lib/polkit-kde-authentication-agent-1
+)
+# -f, because the kernel cuts process names to 15 characters
+for agent in "${agents[@]}"; do
+    pgrep -f -u "$UID" "^$agent" >/dev/null && exit 0
+done
+for agent in "${agents[@]}"; do
+    [[ -x "$agent" ]] && exec "$agent"
+done
+notify-send -u critical "No password popup" "Install polkit-gnome or polkit-kde-agent, then log in again." 2>/dev/null
+exit 1

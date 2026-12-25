@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Desktop Studio
+GenericName=Settings
+Comment=All settings of the desktop: network, sound, displays, look, power and more
+Exec=desktop-studio
+Icon=preferences-system
+Categories=Settings;DesktopSettings;
+Keywords=settings;preferences;control;network;wifi;bluetooth;sound;volume;display;monitor;theme;wallpaper;power;battery;user;printer;language;shortcut;niri;waybar;rofi;

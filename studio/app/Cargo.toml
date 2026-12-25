@@ -1,0 +1,21 @@
+[package]
+name = "studio"
+description = "Desktop Studio and SDDM Studio, settings apps for the niri-arch desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "desktop-studio"
+path = "src/bin/desktop-studio.rs"
+
+[[bin]]
+name = "sddm-studio"
+path = "src/bin/sddm-studio.rs"
+
+[dependencies]
+gtk = { package = "gtk4", version = "0.10", features = ["v4_12"] }
+regex-lite = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }

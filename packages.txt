@@ -1,4 +1,5 @@
 # All of these are in Arch's official repositories. One per line.
+# [build] is only installed when the Studio apps are built from source.
 # [required] packages stop the installer if missing; the others only warn.
 
 [required]
@@ -19,7 +20,8 @@ sddm
 qt6-declarative
 qt6-svg
 qt6-wayland
-pyside6
+gtk4
+gsettings-desktop-schemas
 polkit
 polkit-gnome
 imagemagick
@@ -30,6 +32,10 @@ inter-font
 noto-fonts
 
 [extra]
+webp-pixbuf-loader
+wlsunset
+upower
+pciutils
 qt6-virtualkeyboard
 gnome-keyring
 pipewire
@@ -54,3 +60,7 @@ noto-fonts-emoji
 xdg-user-dirs
 xdg-utils
 firefox
+
+[build]
+rust
+pkgconf

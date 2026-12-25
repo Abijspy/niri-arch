@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Start or restart the background helpers that Desktop Studio can switch on and off.
+set -uo pipefail
+env="${XDG_CONFIG_HOME:-$HOME/.config}/niri-arch/studio.env"
+get() { sed -n "s/^$1=//p" "$env" 2>/dev/null | head -n1; }
+
+pkill -x -u "$UID" wlsunset 2>/dev/null
+if [[ "$(get night_light)" == true ]] && command -v wlsunset >/dev/null; then
+    setsid -f wlsunset -T 6500 -t "$(get night_temp)" -S "$(get night_end)" -s "$(get night_start)" >/dev/null 2>&1
+fi
+
+pkill -f -u "$UID" '^wl-paste --type (text|image) --watch cliphist store$' 2>/dev/null
+if [[ "$(get clip_history)" != false ]] && command -v cliphist >/dev/null; then
+    for kind in text image; do setsid -f wl-paste --type "$kind" --watch cliphist store >/dev/null 2>&1; done
+fi
+exit 0

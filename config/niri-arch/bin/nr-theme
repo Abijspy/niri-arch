@@ -38,9 +38,10 @@ apply() {
         fi
         printf 's/@{%s}/%s/g\n' "$key" "$value" >>"$SED"
     done <"$file"
-    # Written by Desktop Studio
-    value="$(sed -n 's/^rofi_alpha=\([0-9a-f][0-9a-f]\)$/\1/p' "$ROOT/studio.env" 2>/dev/null || true)"
-    printf 's/@{rofi_alpha}/%s/g\n' "${value:-d9}" >>"$SED"
+    # Sizes and positions chosen in Desktop Studio
+    while IFS='=' read -r key value; do
+        [[ "$key" =~ ^[a-z_]+$ && "$value" =~ ^[A-Za-z0-9.:-]+$ ]] && printf 's/@{%s}/%s/g\n' "$key" "$value" >>"$SED"
+    done <"$ROOT/studio.env"
     printf 's|@{home}|%s|g\n' "$(printf '%s' "$HOME" | sed 's/[&|\\]/\\&/g')" >>"$SED"
 
     render "$ROOT/templates/niri-colors.kdl"   "$CONF/niri/colors.kdl"

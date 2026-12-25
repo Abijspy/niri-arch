@@ -10,6 +10,10 @@ DIRS=(niri waybar rofi mako kitty swaylock swayidle niri-arch)
 # personal files that survive a reinstall
 KEEP=(niri/local.kdl waybar/local.jsonc waybar/local.css rofi/local.rasi kitty/local.conf niri-arch/studio.json)
 THEME=""
+BUILD_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/niri-arch-build"
+BINS=""
+DESKTOP_ID=io.github.abijspy.DesktopStudio
+SDDM_ID=io.github.abijspy.SddmStudio
 DRY=0; PACKAGES=1; SDDM=1; YES=0; ACTION=install
 
 usage() {
@@ -69,14 +73,25 @@ fi
 install_packages() {
     command -v pacman >/dev/null || die "pacman not found. This installer is for Arch Linux (or use --no-packages)."
     say "Installing packages"
-    local section='' name required=() extra=() wanted=() missing=()
+    local section='' name required=() extra=() build=() wanted=() missing=()
     while read -r name; do
         case "$name" in
             ''|'#'*) ;;
             '['*) section="$name" ;;
-            *) if [[ "$section" == '[required]' ]]; then required+=("$name"); else extra+=("$name"); fi ;;
+            *) case "$section" in
+                   '[required]') required+=("$name") ;;
+                   '[build]') build+=("$name") ;;
+                   *) extra+=("$name") ;;
+               esac ;;
         esac
     done <"$HERE/packages.txt"
+    # rustup already provides Rust, and the rust package conflicts with it
+    if [[ ! -x "$HERE/prebuilt/desktop-studio" ]]; then
+        for name in "${build[@]}"; do
+            if [[ "$name" == rust ]] && command -v cargo >/dev/null; then continue; fi
+            required+=("$name")
+        done
+    fi
     # Refresh and upgrade together: Arch does not support partial upgrades.
     root pacman -Syu
     for name in "${required[@]}"; do
@@ -87,6 +102,20 @@ install_packages() {
         if pacman -Si "$name" &>/dev/null || pacman -Qi "$name" &>/dev/null; then wanted+=("$name"); else warn "Skipping $name: not in the repositories"; fi
     done
     root pacman -S --needed "${wanted[@]}"
+}
+
+# ---------- Desktop Studio and SDDM Studio ----------
+prebuilt_works() { [[ -x "$HERE/prebuilt/desktop-studio" ]] && "$HERE/prebuilt/desktop-studio" --version &>/dev/null; }
+
+build_studio() {
+    if prebuilt_works; then
+        BINS="$HERE/prebuilt"
+        return
+    fi
+    say "Building Desktop Studio and SDDM Studio (a few minutes the first time)"
+    command -v cargo >/dev/null || (( DRY )) || die "Rust is missing. Install it with: sudo pacman -S rust"
+    run cargo build --release --locked --manifest-path "$HERE/studio/Cargo.toml" --target-dir "$BUILD_DIR"
+    BINS="$BUILD_DIR/release"
 }
 
 # ---------- user files ----------
@@ -124,12 +153,11 @@ copy_config() {
     run chmod +x "$CONF"/niri-arch/bin/nr-*
     (( DRY )) || cp -r "$saved/." "$CONF/"
     rm -rf "$saved"
-    run mkdir -p "$CONF/niri-arch/studio" "$HOME/.local/bin" "$HOME/.local/share/applications"
-    run cp "$HERE"/studio/{ui.py,check.svg,down.svg} "$HERE"/studio/desktop/{deskcore.py,deskgui.py,desktop-studio} "$CONF/niri-arch/studio/"
-    run chmod +x "$CONF/niri-arch/studio/desktop-studio"
-    run ln -sf "$CONF/niri-arch/studio/desktop-studio" "$HOME/.local/bin/desktop-studio"
+    run mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
+    run rm -f "$HOME/.local/bin/desktop-studio" "$HOME/.local/share/applications/desktop-studio.desktop"
+    run install -m755 "$BINS/desktop-studio" "$HOME/.local/bin/desktop-studio"
     if (( DRY )); then note "[dry run] add Desktop Studio to the app menu"; else
-        sed "s|^Exec=.*|Exec=\"$CONF/niri-arch/studio/desktop-studio\"|" "$HERE/studio/desktop/desktop-studio.desktop" >"$HOME/.local/share/applications/desktop-studio.desktop"
+        sed "s|^Exec=.*|Exec=\"$HOME/.local/bin/desktop-studio\"|" "$HERE/studio/data/$DESKTOP_ID.desktop" >"$HOME/.local/share/applications/$DESKTOP_ID.desktop"
     fi
     for f in nr-theme nr-wallpaper; do run ln -sf "$CONF/niri-arch/bin/$f" "$HOME/.local/bin/$f"; done
     if [[ -f "$STATE/theme" && -e "$STATE/wallpaper" && "$(cat "$STATE/theme")" == "$THEME" ]]; then
@@ -137,9 +165,7 @@ copy_config() {
     else
         run "$CONF/niri-arch/bin/nr-theme" set "$THEME"
     fi
-    if command -v python3 >/dev/null; then
-        run "$CONF/niri-arch/studio/desktop-studio" --apply || warn "Your Desktop Studio settings could not be applied"
-    fi
+    run "$HOME/.local/bin/desktop-studio" --apply || warn "Your Desktop Studio settings could not be applied"
     if command -v gsettings >/dev/null && [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
         run gsettings set org.gnome.desktop.interface color-scheme prefer-dark || true
         run gsettings set org.gnome.desktop.interface icon-theme Papirus-Dark || true
@@ -154,7 +180,7 @@ copy_config() {
 install_sddm() {
     say "Installing the SDDM theme and SDDM Studio"
     root rm -rf /usr/share/sddm/themes/ridgeline.new
-    root mkdir -p /usr/share/sddm/themes /usr/lib/sddm-studio /usr/bin /usr/share/applications /usr/share/polkit-1/actions /etc/sddm.conf.d
+    root mkdir -p /usr/share/sddm/themes /usr/share/applications /usr/share/polkit-1/actions /etc/sddm.conf.d
     root cp -r "$HERE/sddm-theme" /usr/share/sddm/themes/ridgeline.new
     # Keep what you changed in SDDM Studio
     if [[ -d /usr/share/sddm/themes/ridgeline ]]; then
@@ -170,21 +196,18 @@ install_sddm() {
     root mv /usr/share/sddm/themes/ridgeline.new /usr/share/sddm/themes/ridgeline
     root chown -R root:root /usr/share/sddm/themes/ridgeline
     root chmod -R u=rwX,go=rX /usr/share/sddm/themes/ridgeline
-    root install -m644 "$HERE"/studio/{ui.py,check.svg,down.svg} "$HERE"/studio/sddm/{core.py,gui.py} /usr/lib/sddm-studio/
-    root install -m755 "$HERE"/studio/sddm/{helper,sddm-studio} /usr/lib/sddm-studio/
-    root ln -sf /usr/lib/sddm-studio/sddm-studio /usr/bin/sddm-studio
-    root install -m644 "$HERE/studio/sddm/sddm-studio.desktop" /usr/share/applications/
-    root install -m644 "$HERE/studio/sddm/org.sddmstudio.policy" /usr/share/polkit-1/actions/
-
+    root rm -rf /usr/lib/sddm-studio /usr/share/applications/sddm-studio.desktop /usr/bin/sddm-studio
+    root install -Dm755 "$BINS/sddm-studio" /usr/bin/sddm-studio
+    root install -Dm755 "$BINS/sddm-studio-helper" /usr/lib/sddm-studio/helper
+    root install -m644 "$HERE/studio/data/$SDDM_ID.desktop" /usr/share/applications/
+    root install -m644 "$HERE/studio/data/org.sddmstudio.policy" /usr/share/polkit-1/actions/
     local LOGIN_COLORS="$THEME"
     [[ -f "$HERE/sddm-theme/presets/$THEME.conf" ]] || LOGIN_COLORS=catppuccin-mocha
+
     # The first install selects the theme. Later runs leave your choice alone.
     if [[ ! -f /etc/sddm.conf.d/zz-sddm-studio.conf ]]; then
-        if (( DRY )); then note "[dry run] select the Ridgeline theme with the $THEME colors"; else
-            printf '[{"op":"config","values":[["Theme","Current","ridgeline"]]},{"op":"theme_config","theme":"ridgeline","values":%s}]' \
-                "$(python3 -I -c 'import json,sys; sys.path.insert(0,"/usr/lib/sddm-studio"); import core; print(json.dumps(core.Theme(core.THEMES/"ridgeline").presets()[sys.argv[1]]))' "$LOGIN_COLORS")" |
-                root /usr/lib/sddm-studio/helper >/dev/null
-        fi
+        root sddm-studio --theme ridgeline
+        root sddm-studio --preset "$LOGIN_COLORS"
     fi
     if [[ -f /etc/sddm.conf ]] && grep -Eq '^[[:space:]]*Current[[:space:]]*=' /etc/sddm.conf; then
         warn "/etc/sddm.conf also picks a theme, and it wins. Open SDDM Studio, then Login, and choose \"Manage them here\"."
@@ -193,7 +216,7 @@ install_sddm() {
     local current
     current="$(basename "$(readlink -f /etc/systemd/system/display-manager.service 2>/dev/null || true)")"
     if [[ -z "$current" || "$current" == display-manager.service ]]; then
-        if ask "Start SDDM automatically at boot?"; then root systemctl enable sddm.service; fi
+        if ask "Start SDDM automatically at boot?"; then root systemctl enable sddm.service || warn "SDDM could not be enabled"; fi
     elif [[ "$current" != sddm.service ]]; then
         if ask "Your login screen is now $current. Switch to SDDM?"; then
             root systemctl disable "$current"
@@ -227,11 +250,11 @@ restore() {
         if [[ -e "$first/$d" || -L "$first/$d" ]]; then run cp -a "$first/$d" "$CONF/"; note "$d"; fi
     done
     run rm -f "$HOME/.local/bin/nr-theme" "$HOME/.local/bin/nr-wallpaper" "$HOME/.local/bin/desktop-studio" \
-        "$HOME/.local/share/applications/desktop-studio.desktop"
+        "$HOME/.local/share/applications/$DESKTOP_ID.desktop"
     if (( SDDM )); then
         say "Removing the SDDM theme and SDDM Studio"
         root rm -rf /usr/share/sddm/themes/ridgeline /usr/lib/sddm-studio
-        root rm -f /etc/sddm.conf.d/zz-sddm-studio.conf /usr/bin/sddm-studio /usr/share/applications/sddm-studio.desktop \
+        root rm -f /etc/sddm.conf.d/zz-sddm-studio.conf /usr/bin/sddm-studio "/usr/share/applications/$SDDM_ID.desktop" \
             /usr/share/polkit-1/actions/org.sddmstudio.policy
     fi
     say "Done. Installed packages and enabled services were left as they are."
@@ -239,6 +262,7 @@ restore() {
 
 if [[ "$ACTION" == restore ]]; then restore; exit 0; fi
 if (( PACKAGES )); then install_packages; fi
+build_studio
 backup
 copy_config
 if (( SDDM )); then install_sddm; fi

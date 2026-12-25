@@ -15,8 +15,8 @@ window-rule {
 
 // ---------- Floating windows ----------
 window-rule {
-    match app-id=r#"^(org\.pulseaudio\.pavucontrol|nm-connection-editor|blueman-manager|org\.gnome\.Calculator|sddm-studio|desktop-studio|nr-float)$"#
-    match app-id=r#"^(xdg-desktop-portal-gtk|zenity|polkit-gnome-authentication-agent-1)$"#
+    match app-id=r#"^(org\.pulseaudio\.pavucontrol|nm-connection-editor|blueman-manager|org\.gnome\.Calculator|io\.github\.abijspy\.(DesktopStudio|SddmStudio)|nr-float)$"#
+    match app-id=r#"^(xdg-desktop-portal-gtk|zenity|polkit-gnome-authentication-agent-1|org\.kde\.polkit-kde-authentication-agent-1)$"#
     open-floating true
 }
 
@@ -24,6 +24,12 @@ window-rule {
     match app-id=r#"^nr-float$"#
     default-column-width { fixed 900; }
     default-window-height { fixed 560; }
+}
+
+// Password popups: never in a screen share
+window-rule {
+    match app-id=r#"^(polkit-gnome-authentication-agent-1|org\.kde\.polkit-kde-authentication-agent-1)$"#
+    block-out-from "screen-capture"
 }
 
 // Browser picture-in-picture: small, bottom right.
