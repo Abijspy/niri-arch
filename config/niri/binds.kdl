@@ -133,6 +133,7 @@ binds {
     Print hotkey-overlay-title="Screenshot" { screenshot; }
     Ctrl+Print { screenshot-screen; }
     Alt+Print { screenshot-window; }
+    Mod+Print hotkey-overlay-title="Screenshot menu" { spawn "~/.config/niri-arch/bin/nr-shot" "menu"; }
     Mod+Shift+S hotkey-overlay-title=null { screenshot; }
 
     // Volume, media and brightness (also work on the lock screen)

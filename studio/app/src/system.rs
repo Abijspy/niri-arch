@@ -509,6 +509,36 @@ pub fn set_brightness(percent: i32) -> Res<()> {
     done(run(&["brightnessctl", "-q", "--class=backlight", "set", &format!("{}%", percent.max(1))]))
 }
 
+// ---------- how busy the computer is ----------
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Load {
+    /// Percent
+    pub cpu: i32,
+    pub memory: i32,
+    pub memory_text: String,
+    pub heat: Option<i32>,
+}
+pub fn load() -> Res<Load> {
+    let sample = || -> (f64, f64) {
+        let text = fs::read_to_string("/proc/stat").unwrap_or_default();
+        let n: Vec<f64> = text.lines().next().unwrap_or("").split_whitespace().skip(1).take(8).filter_map(|x| x.parse().ok()).collect();
+        (n.iter().sum(), n.get(3).unwrap_or(&0.0) + n.get(4).unwrap_or(&0.0))
+    };
+    let (all, idle) = sample();
+    std::thread::sleep(Duration::from_millis(300));
+    let (all2, idle2) = sample();
+    let mem = fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    let kib = |key: &str| found(&format!(r"{key}:\s+(\d+)"), &mem).and_then(|m| m.parse::<f64>().ok()).unwrap_or(0.0);
+    let (total, free) = (kib("MemTotal").max(1.0), kib("MemAvailable"));
+    let heat = entries("/sys/class/hwmon").into_iter().find(|f| ["k10temp", "coretemp", "zenpower", "cpu_thermal"].contains(&fs::read_to_string(f.join("name")).unwrap_or_default().trim()));
+    Ok(Load {
+        cpu: if all2 > all { (100.0 * (1.0 - (idle2 - idle) / (all2 - all))).round() as i32 } else { 0 },
+        memory: (100.0 * (1.0 - free / total)).round() as i32,
+        memory_text: format!("{:.1} of {:.1} GiB", (total - free) / 1048576.0, total / 1048576.0),
+        heat: heat.and_then(|f| fs::read_to_string(f.join("temp1_input")).ok()).and_then(|t| Some(t.trim().parse::<i32>().ok()? / 1000)),
+    })
+}
+
 // ---------- power ----------
 #[derive(Clone, PartialEq, Debug)]
 pub struct Battery {
@@ -516,6 +546,17 @@ pub struct Battery {
     pub status: String,
     pub health: Option<i32>,
     pub cycles: Option<i32>,
+    /// Power going in or out right now
+    pub watts: Option<f64>,
+    /// Until empty or full
+    pub minutes: Option<i64>,
+}
+impl Battery {
+    pub fn time(&self) -> Option<String> {
+        let m = self.minutes?;
+        let what = if self.status == "Charging" { "until full" } else { "left" };
+        Some(if m >= 60 { format!("{} h {} min {what}", m / 60, m % 60) } else { format!("{m} min {what}") })
+    }
 }
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Power {
@@ -546,9 +587,18 @@ pub fn batteries(root: &Path) -> Vec<Battery> {
             let first = |a: f64, b: f64| if a > 0.0 { a } else { b };
             let full = first(number("energy_full"), number("charge_full"));
             let design = first(number("energy_full_design"), number("charge_full_design"));
+            // Some batteries report energy in µWh, others charge in µAh
+            let by_energy = number("energy_full") > 0.0;
+            let (now, rate) = if by_energy { (number("energy_now"), number("power_now")) } else { (number("charge_now"), number("current_now")) };
+            let rate = rate.abs();
+            let status = read(&f, "status");
+            let to_go = match status.as_str() { "Charging" => Some(full - now), "Discharging" => Some(now), _ => None };
+            let watts = if number("power_now") != 0.0 { number("power_now").abs() / 1e6 } else { number("current_now").abs() * number("voltage_now") / 1e12 };
             Battery {
                 percent: number("capacity") as i32,
-                status: read(&f, "status"),
+                minutes: to_go.filter(|g| rate > 0.0 && *g > 0.0).map(|g| (g / rate * 60.0) as i64).filter(|m| *m < 6000),
+                watts: Some((watts * 10.0).round() / 10.0).filter(|w| *w > 0.0),
+                status,
                 health: (design > 0.0).then(|| (100.0 * full / design).round() as i32),
                 cycles: Some(number("cycle_count") as i32).filter(|c| *c > 0),
             }
@@ -1425,14 +1475,14 @@ mod tests {
     fn battery_facts() {
         let root = std::env::temp_dir().join(format!("studio-battery-{}", std::process::id()));
         for (name, files) in [
-            ("BAT0", vec![("type", "Battery"), ("capacity", "76"), ("status", "Discharging"), ("energy_full", "45500000"), ("energy_full_design", "50000000"), ("cycle_count", "143")]),
+            ("BAT0", vec![("type", "Battery"), ("capacity", "76"), ("status", "Discharging"), ("energy_full", "45500000"), ("energy_now", "34000000"), ("power_now", "8500000"), ("energy_full_design", "50000000"), ("cycle_count", "143")]),
             ("mouse", vec![("type", "Battery"), ("scope", "Device"), ("capacity", "20")]),
             ("AC", vec![("type", "Mains")]),
         ] {
             fs::create_dir_all(root.join(name)).unwrap();
             files.iter().for_each(|(f, v)| fs::write(root.join(name).join(f), v).unwrap());
         }
-        assert_eq!(batteries(&root), [Battery { percent: 76, status: "Discharging".into(), health: Some(91), cycles: Some(143) }]);
+        assert_eq!(batteries(&root), [Battery { percent: 76, status: "Discharging".into(), health: Some(91), cycles: Some(143), watts: Some(8.5), minutes: Some(240) }]);
         fs::remove_dir_all(root).unwrap();
     }
 

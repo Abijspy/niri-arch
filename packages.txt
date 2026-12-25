@@ -27,6 +27,8 @@ polkit
 polkit-gnome
 imagemagick
 jq
+curl
+tzdata
 libnotify
 ttf-jetbrains-mono-nerd
 inter-font
@@ -54,6 +56,8 @@ blueman
 wl-clipboard
 cliphist
 btop
+sound-theme-freedesktop
+satty
 pacman-contrib
 papirus-icon-theme
 adwaita-cursors

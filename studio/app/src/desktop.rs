@@ -17,10 +17,10 @@ const fn group(name: &'static str, icon: &'static str, pages: &'static [&'static
 }
 const GROUPS: Groups = &[
     group("Connections", "network-wireless-symbolic", &["Network", "Bluetooth"]),
-    group("Screen and sound", "video-display-symbolic", &["Displays", "Sound"]),
+    group("Screen and sound", "video-display-symbolic", &["Displays", "Sound", "Screenshots"]),
     group("Input", "input-keyboard-symbolic", &["Keyboard", "Mouse and touchpad", "Shortcuts"]),
     group("Look", "applications-graphics-symbolic", &["Colors", "Fonts and icons", "Windows", "Effects"]),
-    group("Bar and menus", "view-more-symbolic", &["Waybar", "Bar modules", "Rofi", "Notifications"]),
+    group("Bar and menus", "view-more-symbolic", &["Waybar", "Bar modules", "Clock and weather", "Rofi", "Notifications"]),
     group("Apps", "view-app-grid-symbolic", &["Default apps", "Startup", "Terminal"]),
     group("Accounts", "avatar-default-symbolic", &["Users", "Login screen", "Privacy"]),
     group("System", "emblem-system-symbolic", &["Power", "Storage", "Updates", "Printers", "Date and time", "Language", "Accessibility"]),
@@ -856,7 +856,7 @@ mod tests {
         let mut all: Vec<_> = pages().collect();
         all.sort();
         all.dedup();
-        assert_eq!((all.len(), pages().count()), (29, 29));
+        assert_eq!((all.len(), pages().count()), (31, 31));
         // Two settings with one name would be confusing in search results
         let mut names: Vec<_> = SCHEMA.iter().map(|s| (s.page, s.label)).collect();
         names.sort();

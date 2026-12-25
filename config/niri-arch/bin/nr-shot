@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Screenshots for the bar. No argument opens the menu; "click" does what is set in
+# Desktop Studio > Screenshots. Icons are written as bytes, so they work in every locale.
+set -uo pipefail
+env="${XDG_CONFIG_HOME:-$HOME/.config}/niri-arch/studio.env"
+get() { sed -n "s/^$1=//p" "$env" 2>/dev/null | head -n1; }
+say() { notify-send -a Screenshot -i camera-photo -- "$1" "${2:-}"; }
+
+folder="$(get shot_folder)"; folder="${folder:-$HOME/Pictures/Screenshots}"
+folder="${folder/#\~\//$HOME/}"
+pointer="$(get shot_pointer)"; pointer="${pointer:-false}"
+
+menu() {
+    local rows=('area|\xef\x84\xa5|Choose an area' 'window|\xef\x8b\x90|This window' 'screen|\xef\x84\x88|Whole screen'
+                'delay|\xef\x89\x92|Whole screen in 5 seconds' 'color|\xef\x87\xbb|Pick a color' 'folder|\xef\x81\xbc|Open the folder')
+    if command -v satty >/dev/null; then rows+=('edit|\xef\x81\x84|Draw on the last one'); fi
+    local row i
+    i="$(for row in "${rows[@]}"; do row="${row#*|}"; printf '<span font="JetBrainsMono Nerd Font 13">%b</span>   %s\n' "${row%%|*}" "${row#*|}"; done |
+        rofi -dmenu -i -p Screenshot -markup-rows -format i -theme list -theme-str 'window{width:420px;} listview{lines:7; dynamic:true; fixed-height:false;}')" || exit 0
+    [[ "$i" =~ ^[0-9]+$ ]] || exit 0
+    sleep 0.3    # so the menu is gone from the picture
+    take "${rows[$i]%%|*}"
+}
+
+take() {
+    case "$1" in
+        area)   niri msg action screenshot --show-pointer "$pointer" ;;
+        window) niri msg action screenshot-window --show-pointer "$pointer" ;;
+        screen) niri msg action screenshot-screen --show-pointer "$pointer" ;;
+        delay)  sleep 5; niri msg action screenshot-screen --show-pointer "$pointer" ;;
+        menu)   menu ;;
+        folder) mkdir -p "$folder"; exec xdg-open "$folder" ;;
+        color)
+            local hex
+            hex="$(niri msg --json pick-color | jq -r 'if . == null then empty else .rgb[] * 255 | round end' | xargs -r printf '#%02x%02x%02x')"
+            [[ -n "$hex" ]] || exit 0
+            printf '%s' "$hex" | wl-copy
+            say "$hex" "Copied. Paste it anywhere." ;;
+        edit)
+            local last
+            last="$(find "$folder" -maxdepth 1 -name '*.png' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n1 | cut -d' ' -f2-)"
+            [[ -n "$last" ]] || { say 'No screenshot yet'; exit 0; }
+            exec satty --filename "$last" --output-filename "${last%.png}-edited.png" ;;
+        *) echo "Usage: nr-shot [click|menu|area|window|screen|delay|color|folder|edit]" >&2; exit 1 ;;
+    esac
+}
+
+case "${1:-menu}" in
+    click) case "$(get shot_click)" in window) take window ;; whole-screen) take screen ;; menu) menu ;; *) take area ;; esac ;;
+    *) take "${1:-menu}" ;;
+esac

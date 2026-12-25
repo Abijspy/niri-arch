@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Calendar and Clocks
+Comment=Calendar, world clocks, timer, alarms, weather and status
+Exec=desktop-panel
+Icon=x-office-calendar
+Categories=Utility;Calendar;Clock;
+Keywords=calendar;event;clock;alarm;timer;stopwatch;weather;battery;

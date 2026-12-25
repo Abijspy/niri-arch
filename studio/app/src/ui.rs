@@ -143,6 +143,17 @@ pub fn load_style() {
     }
 }
 
+/// More rules in the same colors, for one app. Call after load_style.
+pub fn add_style(css: &str) {
+    let palette = read_palette(&root().join(format!("palettes/{}.conf", current_palette())));
+    let Some(display) = gdk::Display::default() else { return };
+    let text = style_text(&palette);
+    let colors: String = text.lines().take_while(|l| l.starts_with("@define-color")).map(|l| format!("{l}\n")).collect();
+    let new = gtk::CssProvider::new();
+    new.load_from_string(&(colors + css));
+    gtk::style_context_add_provider_for_display(&display, &new, gtk::STYLE_PROVIDER_PRIORITY_USER + 2);
+}
+
 // ---------- background work ----------
 /// Run something slow in a thread and handle the result in the window.
 pub fn work<T: Send + 'static>(job: impl FnOnce() -> Res<T> + Send + 'static, then: impl FnOnce(Res<T>) + 'static) {

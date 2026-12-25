@@ -10,8 +10,8 @@
     "reload_style_on_change": true,
 
     "modules-left": ["custom/launcher", "niri/workspaces", "niri/window"],
-    "modules-center": ["clock", "custom/dnd"],
-    "modules-right": ["mpris", "privacy", "group/system", "group/devices", "tray", "idle_inhibitor", "custom/power"],
+    "modules-center": ["clock", "custom/weather", "custom/next", "custom/dnd"],
+    "modules-right": ["mpris", "privacy", "group/system", "group/devices", "custom/screenshot", "tray", "idle_inhibitor", "custom/power"],
 
     "group/system": {
         "orientation": "inherit",
@@ -47,22 +47,24 @@
 
     "clock": {
         "format": "{:%a %d %b   %H:%M}",
-        "format-alt": "{:%A, %d %B %Y   %H:%M:%S}",
-        "tooltip-format": "<tt>{calendar}</tt>",
-        "calendar": {
-            "mode": "month",
-            "mode-mon-col": 3,
-            "on-scroll": 1,
-            "format": {
-                "months": "<b>{}</b>",
-                "today": "<b><u>{}</u></b>"
-            }
-        },
-        "actions": {
-            "on-click-right": "mode",
-            "on-scroll-up": "shift_up",
-            "on-scroll-down": "shift_down"
-        }
+        "tooltip": false,
+        "on-click": "~/.local/bin/desktop-panel --page Calendar",
+        "on-click-right": "~/.local/bin/desktop-panel --page Timer"
+    },
+    // Hidden until you choose a city in the popup
+    "custom/weather": {
+        "exec": "~/.local/bin/desktop-panel --bar weather",
+        "return-type": "json",
+        "restart-interval": 30,
+        "on-click": "~/.local/bin/desktop-panel --page Weather"
+    },
+    // A running timer, or an event or alarm within the next hour
+    "custom/next": {
+        "exec": "~/.local/bin/desktop-panel --bar next",
+        "return-type": "json",
+        "restart-interval": 30,
+        "on-click": "~/.local/bin/desktop-panel --page Calendar",
+        "on-click-right": "~/.local/bin/desktop-panel --page Timer"
     },
     "custom/dnd": {
         "exec": "~/.config/niri-arch/bin/nr-dnd status",
@@ -164,7 +166,14 @@
         "format-plugged": "\uf1e6  {capacity}%",
         "format-icons": ["\uf244", "\uf243", "\uf242", "\uf241", "\uf240"],
         "tooltip-format": "{timeTo}\n{power:.1f} W",
-        "on-click": "~/.local/bin/desktop-studio --page Power"
+        "on-click": "~/.local/bin/desktop-panel --page Status",
+        "on-click-right": "~/.local/bin/desktop-studio --page Power"
+    },
+    "custom/screenshot": {
+        "format": "\uf030",
+        "tooltip-format": "Screenshot (right-click: more)",
+        "on-click": "~/.config/niri-arch/bin/nr-shot click",
+        "on-click-right": "~/.config/niri-arch/bin/nr-shot menu"
     },
 
     "tray": { "icon-size": 16, "spacing": 10 },

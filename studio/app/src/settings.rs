@@ -80,6 +80,14 @@ pub static SCHEMA: &[Setting] = &[
     s("Displays", "Night light", "night_temp", Int(1500, 6400), "4000", "Color temperature", "Lower is warmer. Daylight is 6500."),
     s("Displays", "Night light", "night_start", Text, "20:00", "Night light from", ""),
     s("Displays", "Night light", "night_end", Text, "07:00", "Night light until", ""),
+    s("Screenshots", "Camera button on the bar", "shot_click", Choice(&["choose an area", "window", "whole screen", "menu"]), "choose an area", "When clicked", "A right-click always opens the menu."),
+    s("Screenshots", "Pictures", "shot_folder", Text, "~/Pictures/Screenshots", "Save in", "A folder. ~ is your home folder."),
+    s("Screenshots", "Pictures", "shot_pointer", Bool, "false", "Include the mouse pointer", "For the camera button. In the area picker, P switches it."),
+    s("Clock and weather", "Calendar and clock", "week_start", Choice(&["monday", "saturday", "sunday"]), "monday", "First day of the week", ""),
+    s("Clock and weather", "Calendar and clock", "week_numbers", Bool, "false", "Show week numbers", ""),
+    s("Clock and weather", "Calendar and clock", "clock_24", Bool, "true", "24-hour time", "In the calendar, clocks and alarms. The bar has its own format under Waybar."),
+    s("Clock and weather", "Calendar and clock", "remind", Int(0, 1440), "10", "Remind me before events (minutes)", "For events without a reminder of their own. 0 means never."),
+    s("Clock and weather", "Weather", "weather_units", Choice(&["celsius", "fahrenheit"]), "celsius", "Temperature in", ""),
     s("Notifications", "Look", "noti_position", Choice(&["top right", "top center", "top left", "bottom right", "bottom center", "bottom left"]), "top right", "Position of notifications", ""),
     s("Notifications", "Look", "noti_timeout", Int(0, 120), "6", "Hide after (seconds)", "Urgent ones stay until you dismiss them. 0 keeps all of them."),
     s("Notifications", "Look", "noti_max", Int(1, 20), "5", "Most shown at once", ""),
@@ -133,12 +141,13 @@ pub static MODULES: &[(&str, &str)] = &[
     ("group/devices", "Device group"), ("tray", "Tray icons"), ("idle_inhibitor", "Stay awake"), ("custom/power", "Power menu"),
     ("custom/updates", "Updates"), ("cpu", "Processor"), ("memory", "Memory"), ("temperature", "Heat warning"),
     ("niri/language", "Keyboard layout"), ("bluetooth", "Bluetooth"), ("network", "Network"), ("pulseaudio", "Volume"),
-    ("backlight", "Brightness"), ("battery", "Battery"),
+    ("backlight", "Brightness"), ("battery", "Battery"), ("custom/weather", "Weather"),
+    ("custom/next", "Timer and next event"), ("custom/screenshot", "Screenshot"),
 ];
 pub static AREAS: &[(&str, &str, &[&str])] = &[
     ("modules-left", "Left", &["custom/launcher", "niri/workspaces", "niri/window"]),
-    ("modules-center", "Center", &["clock", "custom/dnd"]),
-    ("modules-right", "Right", &["mpris", "privacy", "group/system", "group/devices", "tray", "idle_inhibitor", "custom/power"]),
+    ("modules-center", "Center", &["clock", "custom/weather", "custom/next", "custom/dnd"]),
+    ("modules-right", "Right", &["mpris", "privacy", "group/system", "group/devices", "custom/screenshot", "tray", "idle_inhibitor", "custom/power"]),
     ("group/system", "System group", &["custom/updates", "cpu", "memory", "temperature"]),
     ("group/devices", "Device group", &["niri/language", "bluetooth", "network", "pulseaudio", "backlight", "battery"]),
 ];
@@ -265,6 +274,13 @@ pub fn niri(d: &Data) -> Res<String> {
         out.push(flag("prefer-no-csd", d.on("no_csd")));
     }
 
+    if set("shot_folder") {
+        out.push(format!("screenshot-path {}", q(&format!("{}/%Y-%m-%d_%H-%M-%S.png", shot_folder(d)?.replace('%', "%%")))?));
+    }
+    // The calendar popup hangs from the clock, so it follows the bar
+    if d.get("bar_position") == "bottom" {
+        section(&mut out, "window-rule", vec!["match app-id=r#\"^io\\.github\\.abijspy\\.DesktopPanel$\"#".into(), "default-floating-position x=0 y=8 relative-to=\"bottom\"".into()]);
+    }
     if set("radius") {
         section(&mut out, "window-rule", vec![format!("geometry-corner-radius {}", d.number("radius")?)]);
     }
@@ -548,6 +564,15 @@ fn clock_time(text: &str) -> Res<String> {
     }
 }
 
+/// Without a slash at the end
+fn shot_folder(d: &Data) -> Res<String> {
+    let folder = d.get("shot_folder").trim().trim_end_matches('/');
+    if !folder.starts_with("~/") && !folder.starts_with('/') || folder.chars().any(char::is_control) {
+        return Err("The folder for screenshots must start with ~/ or /.".into());
+    }
+    Ok(folder.into())
+}
+
 pub fn rofi_alpha(d: &Data) -> Res<String> {
     Ok(format!("{:02x}", (d.number("rofi_opacity")? as f64 * 2.55).round() as u8))
 }
@@ -567,6 +592,9 @@ pub fn env(d: &Data) -> Res<String> {
         ("night_start", clock_time(d.get("night_start"))?),
         ("night_end", clock_time(d.get("night_end"))?),
         ("clip_history", d.get("clip_history").into()),
+        ("shot_click", d.get("shot_click").replace(' ', "-")),
+        ("shot_pointer", d.get("shot_pointer").into()),
+        ("shot_folder", shot_folder(d)?),
     ];
     Ok(rows.iter().map(|(k, v)| format!("{k}={v}\n")).collect())
 }
@@ -844,7 +872,7 @@ mod tests {
             Choice(all) => all.iter().map(|c| c.to_string()).collect(),
             Font => vec!["We\"ird \\ Font".into()],
             Cursor => vec!["Bibata".into()],
-            Text => vec![match s.key { "clock" => "%H:%M", "night_start" | "night_end" => "9:30", "layouts" => "us,in", _ => "a.b, c" }.into()],
+            Text => vec![match s.key { "clock" => "%H:%M", "night_start" | "night_end" => "9:30", "shot_folder" => "~/My \"100%\" shots/", "layouts" => "us,in", _ => "a.b, c" }.into()],
         }
     }
 
@@ -892,6 +920,9 @@ mod tests {
         }
         for time in ["25:00", "7", "20:5", "20:00\nx=1", ""] {
             assert!(env(&with(&[("night_start", time)])).is_err(), "{time}");
+        }
+        for folder in ["", "x", "../x", "/a\nb"] {
+            assert!(env(&with(&[("shot_folder", folder)])).is_err(), "{folder:?}");
         }
         assert!(kitty(&with(&[("term_font", "a\nallow_remote_control yes")])).is_err());
     }

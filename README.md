@@ -4,11 +4,13 @@ A niri desktop for Arch Linux with Waybar, Rofi and a matching SDDM login screen
 
 - **Desktop Studio** (`Mod+S`): every setting of the desktop in one window
 - **SDDM Studio**: login screen theme and SDDM settings
+- **Bar popup** (click the clock): calendar, world clocks, timer, alarms, weather and status
 
-Both apps are written in Rust with GTK 4.
+All of them are written in Rust with GTK 4.
 
 ![Desktop](docs/desktop.jpg)
 ![Desktop Studio](docs/studio.jpg)
+![Calendar and weather popup](docs/panel.jpg)
 ![Login screen](docs/login.jpg)
 
 ## Install
@@ -22,7 +24,7 @@ cd niri-arch
 ./install.sh
 ```
 
-From a git clone, the installer first builds the two apps, which takes a few minutes. The `niri-arch.tar.gz` archive has them ready-built.
+From a git clone, the installer first builds the apps, which takes a few minutes. The `niri-arch.tar.gz` archive has them ready-built.
 
 Restart and choose **Niri** on the login screen. Needs niri 26.04 or newer, for blur and optional includes.
 
@@ -49,17 +51,37 @@ Other options: `./install.sh --help`.
 | `Mod+1` to `Mod+9` | Workspace; add `Ctrl` to move the column there |
 | `Super+Alt+L` | Lock |
 | `Print` | Screenshot |
+| `Mod+Print` | Screenshot menu |
 | `Mod+Shift+/` | Show all shortcuts |
+
+## The bar
+
+| Click | Opens |
+| --- | --- |
+| Clock | Calendar. Right-click: timer |
+| Weather | Forecast. It shows up once you choose a city in the popup |
+| Timer or next event | Calendar. Only there while a timer runs, or an event or alarm is less than an hour away |
+| Battery | Status: battery time, power mode, volume, brightness, Wi-Fi, Bluetooth, processor and memory |
+| Camera | Screenshot of an area. Right-click: window, screen, 5-second delay, color picker |
+
+A second click or `Esc` closes the popup. A click elsewhere closes it too if you turn off focus by mouse (Mouse and touchpad).
+
+**Calendar** reads every `.ics` file under `~/.local/share/calendars`, also ones synced by [vdirsyncer](https://vdirsyncer.pimutils.org). Events you add go in `personal/` there.
+Events from other calendars can be seen but not changed. Rare repeat rules, such as "the last workday of the month", show only their first date.
+
+**Alarms and timers** ring while you are logged in and the computer is awake.
+
+**Weather** comes from [Open-Meteo](https://open-meteo.com), free for non-commercial use and without an account. It is sent the coordinates of the city you choose, and nothing before you choose one.
 
 ## Desktop Studio
 
 | Group | Pages |
 | --- | --- |
 | Connections | Network (Wi-Fi, wired, VPN), Bluetooth |
-| Screen and sound | Displays (brightness, resolution, night light), Sound (volume, balance, devices, apps) |
+| Screen and sound | Displays (brightness, resolution, night light), Sound (volume, balance, devices, apps), Screenshots |
 | Input | Keyboard, Mouse and touchpad, Shortcuts |
 | Look | Colors and wallpaper, Fonts and icons, Windows, Effects |
-| Bar and menus | Waybar, Bar modules, Rofi, Notifications |
+| Bar and menus | Waybar, Bar modules, Clock and weather, Rofi, Notifications |
 | Apps | Default apps, Startup, Terminal |
 | Accounts | Users, Login screen, Privacy |
 | System | Power, Storage, Updates, Printers, Date and time, Language, Accessibility |
@@ -90,6 +112,8 @@ Use the two Studio apps, or edit files. Your own files are never overwritten and
 | `~/.config/rofi/local.rasi` | Rofi |
 | `~/.config/kitty/local.conf` | kitty |
 
+The installer also keeps your alarms, clocks and city (`~/.config/niri-arch/clock.json`).
+
 Files named `studio.*` are written by Desktop Studio, and `colors.*` by the theme switcher, so edits there are lost.
 
 Themes: Catppuccin Mocha, Tokyo Night, Gruvbox Dark, Rosé Pine and Nord. Make your own in Desktop Studio under Colors.
@@ -118,7 +142,7 @@ cargo test     # with niri installed, also checks every setting against it
 cargo run --bin desktop-studio
 ```
 
-`app/` holds both windows, `helper/` the small program that writes SDDM's files as root.
+`app/` holds all windows, `helper/` the small program that writes SDDM's files as root.
 
 ## Troubleshooting
 

@@ -33,6 +33,8 @@ pub const SEARCH: &[(&str, &[&str])] = &[
     ("Bluetooth", &["Pair a device", "Headphones"]),
     ("Sound", &["Volume", "Balance", "Speakers and output", "Microphone and input", "App volume", "Headset profile"]),
     ("Displays", &["Brightness", "Resolution and refresh rate", "Scale", "Rotation", "Position", "Variable refresh rate"]),
+    ("Screenshots", &["Camera button"]),
+    ("Clock and weather", &["Calendar", "Weather city", "Alarms and timer", "World clocks"]),
     ("Printers", &["Printing service", "Default printer", "Add a printer"]),
     ("Colors", &["Theme", "Wallpaper", "Make your own theme"]),
     ("Fonts and icons", &["Dark mode", "App theme", "Icon theme", "Interface font", "Document font", "Monospace font", "Text smoothing"]),
@@ -192,6 +194,7 @@ pub fn section(app: &Rc<App>, page: &str, column: &gtk::Box) {
         "Accessibility" => live(app, column, 0, accessibility, draw_access),
         "About" => live(app, column, 0, about, draw_about),
         "Login screen" => login(app, column),
+        "Clock and weather" => popup(app, column),
         _ => {}
     }
 }
@@ -532,6 +535,8 @@ fn draw_dnd(app: &Rc<App>, b: &gtk::Box, d: &Option<bool>, r: &Refresh) {
 fn draw_power(app: &Rc<App>, b: &gtk::Box, d: &Power, r: &Refresh) {
     for x in &d.batteries {
         let mut facts = vec![x.status.clone()];
+        facts.extend(x.time());
+        facts.extend(x.watts.map(|w| format!("{w:.1} W")));
         facts.extend(x.health.map(|h| format!("Health {h}%")));
         facts.extend(x.cycles.map(|c| format!("{c} charge cycles")));
         b.append(&row(&format!("Battery {}%", x.percent), &meter(x.percent as f64 / 100.0), &facts.join(", ")));
@@ -933,6 +938,15 @@ fn draw_access(app: &Rc<App>, b: &gtk::Box, d: &Option<Access>, r: &Refresh) {
         let a = app.clone();
         b.append(&row(name, &button(text, move || a.ui.go(page)), ""));
     }
+}
+fn popup(app: &Rc<App>, b: &gtk::Box) {
+    let open = |page: &'static str| {
+        let a = app.clone();
+        button("Open", move || begin(&a, start(&[home().join(".local/bin/desktop-panel").as_os_str(), "--page".as_ref(), page.as_ref()])))
+    };
+    b.append(&row("Weather city", &open("Weather"), "Until you choose one, no weather is fetched."));
+    b.append(&row("Calendar", &open("Calendar"), "Clicking the clock on the bar opens it too."));
+    b.append(&row("Alarms and timer", &open("Alarms"), ""));
 }
 fn login(app: &Rc<App>, b: &gtk::Box) {
     if have("sddm-studio") {

@@ -11,10 +11,15 @@ name = "desktop-studio"
 path = "src/bin/desktop-studio.rs"
 
 [[bin]]
+name = "desktop-panel"
+path = "src/bin/desktop-panel.rs"
+
+[[bin]]
 name = "sddm-studio"
 path = "src/bin/sddm-studio.rs"
 
 [dependencies]
+glib = { version = "0.21", features = ["v2_68"] }
 gtk = { package = "gtk4", version = "0.10", features = ["v4_12"] }
 regex-lite = "0.1"
 serde = { version = "1", features = ["derive"] }
