@@ -1,0 +1,21 @@
+// Your personal settings. The installer never overwrites this file.
+//
+// Monitors: run  niri msg outputs  to see names and modes, then for example:
+//
+// output "eDP-1" {
+//     mode "1920x1080@60.000"
+//     scale 1.25
+//     position x=0 y=0
+//     variable-refresh-rate on-demand=true
+// }
+//
+// Keyboard layouts (Mod+Alt+Space switches between them):
+//
+// input {
+//     keyboard {
+//         xkb {
+//             layout "us,in"
+//             options "caps:escape"
+//         }
+//     }
+// }

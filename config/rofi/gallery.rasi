@@ -1,0 +1,8 @@
+// Wallpaper and theme picker: image grid.
+@import "launcher.rasi"
+window { width: 900px; }
+mainbox { children: [ inputbar, listview ]; }
+listview { columns: 3; lines: 2; spacing: 12px; flow: horizontal; }
+element { orientation: vertical; padding: 10px; spacing: 8px; border-radius: 14px; }
+element-icon { size: 220px; horizontal-align: 0.5; }
+element-text { horizontal-align: 0.5; }

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Clipboard history. Enter copies, Shift+Delete removes one entry, Alt+Delete clears all.
+set -uo pipefail
+while true; do
+    entry="$(cliphist list | rofi -dmenu -i -p Clipboard -theme list -display-columns 2 \
+        -kb-delete-entry '' -kb-custom-1 'Shift+Delete' -kb-custom-2 'Alt+Delete' \
+        -mesg 'Shift+Delete removes an entry, Alt+Delete clears everything')"
+    case $? in
+        0)  [[ -n "$entry" ]] && printf '%s' "$entry" | cliphist decode | wl-copy; exit ;;
+        10) printf '%s' "$entry" | cliphist delete ;;
+        11) cliphist wipe; exit ;;
+        *)  exit 0 ;;
+    esac
+done

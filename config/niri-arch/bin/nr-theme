@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Apply one color palette to niri, Waybar, Rofi, mako, kitty and swaylock.
+#   nr-theme list | current | pick | reload | set NAME [--keep-wallpaper] [--login]
+set -euo pipefail
+
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/niri-arch"
+ROOT="$CONF/niri-arch"
+BIN="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+mkdir -p "$STATE"
+
+die() { echo "nr-theme: $*" >&2; exit 1; }
+
+list() { local f; for f in "$ROOT"/palettes/*.conf; do basename "$f" .conf; done; }
+
+render() { # template destination
+    local tmp; mkdir -p "$(dirname "$2")"
+    tmp="$(mktemp "$2.XXXXXX")"
+    sed -f "$SED" "$1" >"$tmp"
+    if grep -q '@{' "$tmp"; then rm -f "$tmp"; die "$1 uses a color that the palette does not define"; fi
+    chmod 644 "$tmp"
+    mv -f "$tmp" "$2"
+}
+
+apply() {
+    local name="$1" keep="$2" login="$3" file key value
+    file="$ROOT/palettes/$name.conf"
+    [[ "$name" =~ ^[A-Za-z0-9._-]+$ && -f "$file" ]] || die "no such theme: $name (try: nr-theme list)"
+    SED="$(mktemp)"; trap 'rm -f "$SED"' EXIT
+    while IFS='=' read -r key value; do
+        [[ -z "$key" || "$key" == \#* ]] && continue
+        if [[ "$key" == name ]]; then
+            value="${value//[^[:alnum:] ._-]/}"
+        elif [[ ! "$value" =~ ^#[0-9a-fA-F]{6}$ ]]; then
+            die "$file: $key must be a color like #1e1e2e"
+        else
+            printf 's/@{%s\\.hex}/%s/g\n' "$key" "${value#\#}" >>"$SED"
+        fi
+        printf 's/@{%s}/%s/g\n' "$key" "$value" >>"$SED"
+    done <"$file"
+    # Written by Desktop Studio
+    value="$(sed -n 's/^rofi_alpha=\([0-9a-f][0-9a-f]\)$/\1/p' "$ROOT/studio.env" 2>/dev/null || true)"
+    printf 's/@{rofi_alpha}/%s/g\n' "${value:-d9}" >>"$SED"
+    printf 's|@{home}|%s|g\n' "$(printf '%s' "$HOME" | sed 's/[&|\\]/\\&/g')" >>"$SED"
+
+    render "$ROOT/templates/niri-colors.kdl"   "$CONF/niri/colors.kdl"
+    render "$ROOT/templates/waybar-colors.css" "$CONF/waybar/colors.css"
+    render "$ROOT/templates/rofi-colors.rasi"  "$CONF/rofi/colors.rasi"
+    render "$ROOT/templates/kitty-colors.conf" "$CONF/kitty/colors.conf"
+    render "$ROOT/templates/mako-config"       "$CONF/mako/config"
+    render "$ROOT/templates/swaylock-config"   "$CONF/swaylock/config"
+    echo "$name" >"$STATE/theme"
+
+    # Reload whatever is running. niri watches its own files.
+    pkill -USR2 -x waybar 2>/dev/null || true
+    pkill -USR1 -x kitty  2>/dev/null || true
+    makoctl reload >/dev/null 2>&1 || true
+
+    if [[ "$keep" == 0 && -f "$ROOT/wallpapers/$name.jpg" ]]; then
+        "$BIN/nr-wallpaper" set "$ROOT/wallpapers/$name.jpg"
+    fi
+    if [[ "$login" == 1 ]]; then sddm-studio --preset "$name"; fi
+    return 0
+}
+
+case "${1:-}" in
+    list) list ;;
+    current) cat "$STATE/theme" 2>/dev/null || echo none ;;
+    pick)
+        choice="$(list | while read -r n; do
+            printf '%s\0icon\x1f%s\n' "$n" "$ROOT/wallpapers/$n.jpg"
+        done | rofi -dmenu -i -p Theme -theme gallery)" || exit 0
+        [[ -n "$choice" ]] && apply "$choice" 0 0
+        ;;
+    reload) apply "$(cat "$STATE/theme")" 1 0 ;;
+    set)
+        [[ -n "${2:-}" ]] || die "usage: nr-theme set NAME [--keep-wallpaper] [--login]"
+        keep=0; login=0
+        for arg in "${@:3}"; do
+            case "$arg" in
+                --keep-wallpaper) keep=1 ;;
+                --login) login=1 ;;
+                *) die "unknown option: $arg" ;;
+            esac
+        done
+        apply "$2" "$keep" "$login"
+        ;;
+    *) echo "usage: nr-theme list | current | pick | reload | set NAME [--keep-wallpaper] [--login]"; exit 1 ;;
+esac

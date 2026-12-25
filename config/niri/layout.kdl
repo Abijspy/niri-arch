@@ -1,0 +1,79 @@
+layout {
+    gaps 12
+    center-focused-column "on-overflow"
+    always-center-single-column
+    background-color "transparent"
+
+    preset-column-widths {
+        proportion 0.33333
+        proportion 0.5
+        proportion 0.66667
+        proportion 1.0
+    }
+    default-column-width { proportion 0.5; }
+
+    // Colors come from colors.kdl
+    focus-ring {
+        width 2
+    }
+    border {
+        off
+    }
+
+    shadow {
+        on
+        softness 28
+        spread 4
+        offset x=0 y=6
+        draw-behind-window false
+    }
+
+    tab-indicator {
+        hide-when-single-tab
+        place-within-column
+        gap 6
+        width 4
+        length total-proportion=0.4
+        position "top"
+        gaps-between-tabs 4
+        corner-radius 4
+    }
+
+    insert-hint {
+        on
+    }
+
+    struts {
+    }
+}
+
+overview {
+    zoom 0.5
+    workspace-shadow {
+        off
+    }
+}
+
+recent-windows {
+    highlight {
+        padding 18
+        corner-radius 16
+    }
+    previews {
+        max-height 420
+    }
+}
+
+prefer-no-csd
+screenshot-path "~/Pictures/Screenshots/%Y-%m-%d_%H-%M-%S.png"
+
+hotkey-overlay {
+    skip-at-startup
+    hide-not-bound
+}
+
+environment {
+    ELECTRON_OZONE_PLATFORM_HINT "auto"
+    QT_QPA_PLATFORM "wayland;xcb"
+    QT_WAYLAND_DISABLE_WINDOWDECORATION "1"
+}

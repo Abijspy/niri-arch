@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Change volume, microphone or brightness and show a small progress popup.
+set -euo pipefail
+
+show() { # text percent
+    notify-send -a nr-osd -h "int:value:$2" -h string:x-canonical-private-synchronous:nr-osd \
+        -h string:x-dunst-stack-tag:nr-osd -r 9917 "$1" || true
+}
+level() { wpctl get-volume "$1" | awk '{printf "%d %s", $2 * 100 + 0.5, ($3 == "[MUTED]" ? "muted" : "on")}'; }
+
+case "${1:-} ${2:-}" in
+    "volume up")   wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+ ;;
+    "volume down") wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- ;;
+    "volume mute") wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle ;;
+    "mic mute")    wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle ;;
+    "brightness up")   brightnessctl -q --class=backlight set 5%+ ;;
+    "brightness down") brightnessctl -q --class=backlight --min-value=1 set 5%- ;;
+    *) echo "usage: nr-osd volume up|down|mute, mic mute, brightness up|down" >&2; exit 1 ;;
+esac
+
+case "$1" in
+    volume)
+        read -r pct state < <(level @DEFAULT_AUDIO_SINK@; echo)
+        if [[ "$state" == muted ]]; then show "Muted" 0; else show "Volume $pct%" "$pct"; fi ;;
+    mic)
+        read -r pct state < <(level @DEFAULT_AUDIO_SOURCE@; echo)
+        if [[ "$state" == muted ]]; then show "Microphone off" 0; else show "Microphone on" "$pct"; fi ;;
+    brightness)
+        pct="$(brightnessctl --class=backlight -m | head -n1 | cut -d, -f4 | tr -d %)"
+        show "Brightness $pct%" "$pct" ;;
+esac

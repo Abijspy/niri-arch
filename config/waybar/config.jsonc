@@ -1,0 +1,11 @@
+{
+    // Waybar keeps the first value it finds, so earlier files win.
+    //   local.jsonc   your own changes, never touched by anything else
+    //   studio.jsonc  written by Desktop Studio
+    //   bar.jsonc     the defaults
+    "include": [
+        "~/.config/waybar/local.jsonc",
+        "~/.config/waybar/studio.jsonc",
+        "~/.config/waybar/bar.jsonc"
+    ]
+}

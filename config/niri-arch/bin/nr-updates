@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Pending package updates for Waybar. Prints nothing visible when up to date.
+set -uo pipefail
+list="$(checkupdates 2>/dev/null)"
+count="$(printf '%s' "$list" | grep -c .)"
+if (( count == 0 )); then echo '{"text":""}'; exit 0; fi
+tip="$(printf '%s\n' "$list" | head -n 25)"
+(( count > 25 )) && tip+=$'\n'"and $((count - 25)) more"
+jq -nc --arg t "$count" --arg tip "$tip" '{text: $t, tooltip: ($tip | gsub("&"; "&amp;") | gsub("<"; "&lt;"))}'

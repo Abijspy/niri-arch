@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Icons are written as bytes, so they work in every locale.
+# Power menu. Restart, shut down and log out ask for a second click.
+set -euo pipefail
+
+tile() { printf '<span font="JetBrainsMono Nerd Font 21">%b</span>\n%s' "$1" "$2"; }
+menu() { rofi -dmenu -eh 3 -markup-rows -sep '|' -format i -theme power -mesg "$1"; }
+
+up="$(uptime -p 2>/dev/null | sed 's/^up //')"
+choice="$( { tile '\xef\x80\xa3' Lock; printf '|'; tile '\xef\x86\x86' Sleep; printf '|'; tile '\xef\x8b\xb5' 'Log out'; printf '|'
+             tile '\xef\x80\xa1' Restart; printf '|'; tile '\xef\x80\x91' 'Shut down'; } | menu "Up for ${up:-a moment}")" || exit 0
+
+confirm() {
+    local answer
+    answer="$( { tile '\xef\x80\x8d' Cancel; printf '|'; tile '\xef\x80\x8c' "$1"; } |
+        rofi -dmenu -eh 3 -markup-rows -sep '|' -format i -theme power -theme-str 'window{width:360px;} listview{columns:2;}' -mesg "$1 now?")" || exit 0
+    [[ "$answer" == 1 ]]
+}
+
+case "$choice" in
+    0) swaylock -f ;;
+    1) systemctl suspend ;;
+    2) if confirm 'Log out';   then niri msg action quit --skip-confirmation; fi ;;
+    3) if confirm 'Restart';   then systemctl reboot; fi ;;
+    4) if confirm 'Shut down'; then systemctl poweroff; fi ;;
+esac

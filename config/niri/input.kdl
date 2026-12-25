@@ -1,0 +1,38 @@
+input {
+    keyboard {
+        xkb {
+            // Set your layout in local.kdl, for example: layout "us,in"
+        }
+        repeat-delay 300
+        repeat-rate 40
+        numlock
+    }
+
+    touchpad {
+        tap
+        dwt
+        natural-scroll
+        accel-speed 0.2
+    }
+
+    mouse {
+        accel-profile "flat"
+    }
+
+    // focus-follows-mouse and warp-mouse-to-focus are in studio.kdl. niri has no way
+    // to switch them off again in a later file.
+    workspace-auto-back-and-forth
+}
+
+cursor {
+    xcursor-theme "Adwaita"
+    xcursor-size 24
+    hide-when-typing
+    hide-after-inactive-ms 5000
+}
+
+gestures {
+    hot-corners {
+        top-left
+    }
+}

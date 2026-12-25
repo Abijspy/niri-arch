@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Desktop Studio
+Comment=Settings for niri, Waybar, Rofi, colors and wallpaper
+Exec=desktop-studio
+Icon=preferences-system
+Categories=Settings;DesktopSettings;
+Keywords=niri;waybar;rofi;theme;wallpaper;monitor;shortcut;keyboard;
+StartupWMClass=desktop-studio

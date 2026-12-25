@@ -1,0 +1,5 @@
+// Written by Desktop Studio. Your own settings belong in local.kdl, which wins over this file.
+input {
+    focus-follows-mouse max-scroll-amount="0%"
+    warp-mouse-to-focus
+}

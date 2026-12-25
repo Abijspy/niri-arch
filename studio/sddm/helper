@@ -1,0 +1,214 @@
+#!/usr/bin/python3 -I
+"""Root side of SDDM Studio. Reads a JSON list of requests on stdin.
+
+Everything is validated before anything is written. It can only write
+  /etc/sddm.conf.d/zz-sddm-studio.conf
+  <theme>/<its config>.user, the ConfigFile line in <theme>/metadata.desktop,
+  and pictures inside a theme or /usr/share/sddm/faces
+and can only comment out single lines in other SDDM config files.
+Each run is backed up, so {"op": "undo"} can revert it.
+"""
+import base64
+import json
+import os
+import pwd
+import re
+import shutil
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+CONF_DIR = Path("/etc/sddm.conf.d")
+MAIN_CONF = Path("/etc/sddm.conf")
+OWN_CONF = CONF_DIR / "zz-sddm-studio.conf"
+THEMES = Path("/usr/share/sddm/themes")
+FACES = Path("/usr/share/sddm/faces")
+BACKUPS = Path("/var/lib/sddm-studio/backups")  # not in sddm.conf.d: SDDM reads every file there
+KEEP = 20
+WORD = re.compile(r"[A-Za-z0-9._-]+")
+MAGIC = {".png": (b"\x89PNG\r\n",), ".jpg": (b"\xff\xd8\xff",), ".jpeg": (b"\xff\xd8\xff",), ".webp": (b"RIFF",)}
+
+
+class Bad(Exception):
+    pass
+
+
+def word(value, what):
+    if not isinstance(value, str) or not WORD.fullmatch(value) or value.startswith("."):
+        raise Bad(f"Invalid {what}: {value!r}")
+    return value
+
+
+def line(value, what):
+    if not isinstance(value, str) or any(ord(c) < 32 for c in value) or len(value) > 4096:
+        raise Bad(f"Invalid value for {what}")
+    return value
+
+
+def inside(path, root):
+    """Refuse paths that leave root, including through symlinks."""
+    real, base = Path(os.path.realpath(path)), Path(os.path.realpath(root))
+    if real != base and base not in real.parents:
+        raise Bad(f"{path} is outside {root}")
+    return real
+
+
+def theme_dir(name):
+    folder = THEMES / word(name, "theme name")
+    if not (folder / "metadata.desktop").is_file():
+        raise Bad(f"No such theme: {name}")
+    return inside(folder, THEMES) if not folder.is_symlink() else folder.resolve()
+
+
+def config_file(folder):
+    match = re.search(r"^ConfigFile=(.*)$", (folder / "metadata.desktop").read_text(encoding="utf-8"), re.M)
+    name = (match.group(1).strip().strip('"') if match else "") or "theme.conf"
+    return inside(folder / name, folder)
+
+
+def image(request):
+    data = base64.b64decode(request.get("data", ""), validate=True)
+    suffix = Path(request.get("name", "")).suffix.lower()
+    if suffix not in MAGIC or not data.startswith(MAGIC[suffix]) or len(data) > 40 * 1024 * 1024:
+        raise Bad("That file is not a PNG, JPEG or WebP picture, or its extension is wrong.")
+    return data
+
+
+def quote(value):
+    if re.fullmatch(r"[A-Za-z0-9._/ -]*", value) and value == value.strip():
+        return value
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def plan(request):
+    """Return [(path, new bytes or None to delete)] for one request."""
+    op = request.get("op")
+    if op == "config":
+        sections = {}
+        for item in request["values"]:
+            section, key, value = item
+            value = line(value, key)
+            if "#" in value:
+                raise Bad(f"{key} can't contain '#'")
+            sections.setdefault(word(section, "section"), []).append(f"{word(key, 'setting')}={value}")
+        if not sections:
+            return [(OWN_CONF, None)]
+        text = "# Written by SDDM Studio (sddm-studio).\n"
+        text += "\n".join(f"[{s}]\n" + "\n".join(rows) + "\n" for s, rows in sections.items())
+        return [(OWN_CONF, text.encode())]
+    if op == "theme_config":
+        folder = theme_dir(request["theme"])
+        target = Path(str(config_file(folder)) + ".user")
+        sections = {}
+        for full, value in request["values"].items():
+            section, _, key = line(full, "theme setting").rpartition("/")
+            if not re.fullmatch(r"[\w .-]+", key) or not re.fullmatch(r"[\w .-]*", section):
+                raise Bad(f"Invalid theme setting: {full!r}")
+            sections.setdefault(section or "General", []).append(f"{key}={quote(line(value, key))}")
+        if not sections:
+            return [(target, None)]
+        return [(target, ("\n".join(f"[{s}]\n" + "\n".join(r) + "\n" for s, r in sections.items())).encode())]
+    if op == "theme_variant":
+        folder = theme_dir(request["theme"])
+        name = line(request["file"], "variant")
+        if not name.endswith(".conf") or not inside(folder / name, folder).is_file():
+            raise Bad(f"No such variant: {name}")
+        meta = folder / "metadata.desktop"
+        text = meta.read_text(encoding="utf-8")
+        text, count = re.subn(r"^ConfigFile=.*$", lambda _: f"ConfigFile={name}", text, count=1, flags=re.M)
+        if not count:
+            raise Bad("This theme has no ConfigFile line to change.")
+        return [(meta, text.encode())]
+    if op == "theme_image":
+        folder = theme_dir(request["theme"])
+        target = inside(folder / line(request["folder"], "folder"), folder)
+        if not target.is_dir():
+            raise Bad("The theme's picture folder is missing.")
+        return [(target / word(request["name"], "file name"), image(request))]
+    if op == "face":
+        user = word(request["user"], "user name")
+        try:
+            pwd.getpwnam(user)
+        except KeyError:
+            raise Bad(f"No such user: {user}") from None
+        return [(FACES / f"{user}.face.icon", image(request) if request.get("data") else None)]
+    if op == "release":
+        path = Path(request["file"])
+        if path != MAIN_CONF and path.parent != CONF_DIR:
+            raise Bad(f"Not an SDDM config file: {path}")
+        wanted = {(s, k) for s, k in request["items"]}
+        out, section = [], "General"
+        for row in path.read_text(encoding="utf-8").splitlines():
+            clean = row.split("#", 1)[0].strip()
+            if clean.startswith("[") and clean.endswith("]"):
+                section = clean[1:-1]
+            elif "=" in clean and (section, clean.split("=", 1)[0].strip()) in wanted:
+                row = "# moved to SDDM Studio: " + row
+            out.append(row)
+        return [(path, ("\n".join(out) + "\n").encode())]
+    raise Bad(f"Unknown request: {op!r}")
+
+
+def write(path, data):
+    if data is None:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    handle, temp = tempfile.mkstemp(dir=path.parent, prefix=".sddm-studio-")
+    try:
+        with os.fdopen(handle, "wb") as out:
+            out.write(data)
+        os.chmod(temp, 0o644)
+        os.replace(temp, path)
+    except BaseException:
+        Path(temp).unlink(missing_ok=True)
+        raise
+
+
+def save_backup(paths):
+    BACKUPS.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder = BACKUPS / f"{time.time_ns():020d}"
+    folder.mkdir(mode=0o700)
+    manifest = []
+    for number, path in enumerate(paths):
+        exists = path.is_file()
+        if exists:
+            shutil.copyfile(path, folder / str(number))
+        manifest.append([str(path), exists])
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+    for old in sorted(BACKUPS.iterdir())[:-KEEP]:
+        shutil.rmtree(old, ignore_errors=True)
+
+
+def undo():
+    saved = sorted(BACKUPS.iterdir()) if BACKUPS.is_dir() else []
+    if not saved:
+        raise Bad("There is nothing to undo.")
+    for number, (path, existed) in enumerate(json.loads((saved[-1] / "manifest.json").read_text())):
+        write(Path(path), (saved[-1] / str(number)).read_bytes() if existed else None)
+    shutil.rmtree(saved[-1])
+    print("The last save was undone.")
+
+
+def main():
+    os.umask(0o022)
+    requests = json.load(sys.stdin)
+    if not isinstance(requests, list) or not requests:
+        raise Bad("No requests")
+    if requests == [{"op": "undo"}]:
+        return undo()
+    # A dict keeps one final version per file; "release" never targets our own file.
+    changes = {}
+    for request in requests:
+        changes.update(plan(request))
+    save_backup(list(changes))
+    for path, data in changes.items():
+        write(path, data)
+    print("Saved.")
+
+
+try:
+    main()
+except (Bad, OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+    sys.exit(f"{type(error).__name__ + ': ' if not isinstance(error, Bad) else ''}{error}")

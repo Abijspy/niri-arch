@@ -1,0 +1,109 @@
+// ---------- Every window ----------
+window-rule {
+    geometry-corner-radius 14
+    clip-to-geometry true
+    draw-border-with-background false
+}
+
+// Terminals: real blur behind the translucent background.
+window-rule {
+    match app-id=r#"^(kitty|Alacritty|foot|com\.mitchellh\.ghostty)$"#
+    background-effect {
+        blur true
+    }
+}
+
+// ---------- Floating windows ----------
+window-rule {
+    match app-id=r#"^(org\.pulseaudio\.pavucontrol|nm-connection-editor|blueman-manager|org\.gnome\.Calculator|sddm-studio|desktop-studio|nr-float)$"#
+    match app-id=r#"^(xdg-desktop-portal-gtk|zenity|polkit-gnome-authentication-agent-1)$"#
+    open-floating true
+}
+
+window-rule {
+    match app-id=r#"^nr-float$"#
+    default-column-width { fixed 900; }
+    default-window-height { fixed 560; }
+}
+
+// Browser picture-in-picture: small, bottom right.
+window-rule {
+    match app-id=r#"firefox$"# title="^Picture-in-Picture$"
+    match title="^Picture in picture$"
+    open-floating true
+    open-focused false
+    default-column-width { fixed 480; }
+    default-window-height { fixed 270; }
+    default-floating-position x=24 y=24 relative-to="bottom-right"
+}
+
+window-rule {
+    match app-id=r#"^steam$"# title=r#"^notificationtoasts_\d+_desktop$"#
+    default-floating-position x=10 y=10 relative-to="bottom-right"
+    open-focused false
+}
+
+// ---------- Sizes ----------
+window-rule {
+    match app-id=r#"^(firefox|chromium|google-chrome|brave-browser|code|code-oss|codium)$"#
+    default-column-width { proportion 0.66667; }
+}
+
+// ---------- Privacy: hidden from screen shares ----------
+window-rule {
+    match app-id=r#"^(org\.keepassxc\.KeePassXC|org\.gnome\.World\.Secrets|Bitwarden|1Password)$"#
+    block-out-from "screen-capture"
+}
+
+layer-rule {
+    match namespace="^notifications$"
+    block-out-from "screencast"
+}
+
+// A window being shared gets a red outline, so you never forget.
+window-rule {
+    match is-window-cast-target=true
+    focus-ring {
+        active-color "#f38ba8"
+        inactive-color "#7d0d2d"
+    }
+}
+
+// ---------- Bar, launcher and notifications ----------
+layer-rule {
+    match namespace="^waybar$"
+    geometry-corner-radius 14
+    background-effect {
+        blur true
+    }
+    popups {
+        geometry-corner-radius 12
+        background-effect {
+            blur true
+        }
+    }
+}
+
+layer-rule {
+    match namespace="^rofi$"
+    geometry-corner-radius 18
+    shadow {
+        on
+        softness 40
+        spread 6
+        offset x=0 y=8
+        color "#00000080"
+    }
+    background-effect {
+        blur true
+        xray false
+    }
+}
+
+// ---------- Wallpaper ----------
+// awww draws the sharp wallpaper on each workspace. swaybg draws a blurred copy
+// that shows in the overview and between workspaces.
+layer-rule {
+    match namespace="^wallpaper$"
+    place-within-backdrop true
+}

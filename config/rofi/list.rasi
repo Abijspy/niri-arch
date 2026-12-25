@@ -1,0 +1,5 @@
+// Clipboard history and other plain lists.
+@import "launcher.rasi"
+mainbox { children: [ inputbar, message, listview ]; }
+listview { lines: 9; }
+element-icon { enabled: false; }

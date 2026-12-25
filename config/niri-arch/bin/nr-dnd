@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Do not disturb for mako. "status" prints JSON for Waybar.
+set -uo pipefail
+case "${1:-toggle}" in
+    toggle) makoctl mode -t do-not-disturb >/dev/null; pkill -RTMIN+9 -x waybar ;;
+    status)
+        if makoctl mode 2>/dev/null | grep -qx do-not-disturb; then
+            printf '{"text":"\\uf1f6","tooltip":"Do not disturb is on","class":"on"}\n'
+        else
+            printf '{"text":""}\n'
+        fi ;;
+esac

@@ -1,0 +1,14 @@
+// Power menu: one row of large tiles.
+@import "launcher.rasi"
+window { width: 700px; }
+mainbox { padding: 22px; spacing: 18px; children: [ message, listview ]; }
+textbox { horizontal-align: 0.5; font: "Inter 12"; }
+listview { columns: 5; lines: 1; spacing: 12px; flow: horizontal; }
+element {
+    orientation: vertical;
+    padding: 20px 0 16px 0;
+    border-radius: 14px;
+    background-color: @raised;
+}
+element-icon { enabled: false; }
+element-text { horizontal-align: 0.5; vertical-align: 0.5; markup: true; }

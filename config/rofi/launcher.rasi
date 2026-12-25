@@ -1,0 +1,70 @@
+// App launcher, and the base for every other menu.
+@import "colors.rasi"
+
+* {
+    font:             "Inter 12";
+    background-color: transparent;
+    text-color:       @text-c;
+}
+window {
+    // The radius must match the rofi layer-rule in niri/rules.kdl
+    width:            640px;
+    border:           0;
+    border-radius:    18px;
+    background-color: @bg;
+}
+mainbox {
+    padding: 18px;
+    spacing: 14px;
+    children: [ inputbar, message, listview, mode-switcher ];
+}
+inputbar {
+    padding: 13px 16px;
+    spacing: 12px;
+    border-radius: 12px;
+    background-color: @raised;
+    children: [ prompt, entry ];
+}
+prompt { text-color: @accent-c; font: "Inter Bold 12"; }
+entry {
+    placeholder: "Search";
+    placeholder-color: @overlay-c;
+    cursor: text;
+}
+message { padding: 0 4px; }
+textbox { text-color: @subtext-c; }
+listview {
+    columns: 1;
+    lines: 7;
+    spacing: 4px;
+    fixed-height: false;
+    scrollbar: false;
+    cycle: true;
+}
+element {
+    padding: 9px 12px;
+    spacing: 14px;
+    border-radius: 11px;
+    cursor: pointer;
+}
+element-icon { size: 28px; cursor: inherit; }
+element-text { vertical-align: 0.5; text-color: inherit; cursor: inherit; }
+element selected.normal, element selected.active {
+    background-color: @accent-c;
+    text-color: @bg-solid;
+}
+element normal.urgent, element alternate.urgent { text-color: @red-c; }
+element selected.urgent { background-color: @red-c; text-color: @bg-solid; }
+element normal.active, element alternate.active { text-color: @accent-c; }
+mode-switcher { spacing: 6px; }
+button {
+    padding: 7px;
+    border-radius: 9px;
+    text-color: @subtext-c;
+    cursor: pointer;
+}
+button selected { background-color: @raised; text-color: @text-c; }
+
+// Written by Desktop Studio, then your own styles. Later files win.
+@import "studio.rasi"
+@import "local.rasi"

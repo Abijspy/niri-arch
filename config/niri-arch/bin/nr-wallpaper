@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Set the wallpaper, plus a blurred copy for the overview and lock screen.
+#   nr-wallpaper set FILE | restore | pick | random
+set -euo pipefail
+
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/niri-arch"
+SHIPPED="${XDG_CONFIG_HOME:-$HOME/.config}/niri-arch/wallpapers"
+MINE="$HOME/Pictures/Wallpapers"
+BLUR="$STATE/wallpaper-blur.jpg"
+mkdir -p "$STATE" "$MINE"
+
+find_all() {
+    find -L "$MINE" "$SHIPPED" -type f \
+        \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) 2>/dev/null | sort
+}
+
+show() { # transition
+    [[ -n "${WAYLAND_DISPLAY:-}" ]] || return 0
+    if ! awww query >/dev/null 2>&1; then
+        setsid -f awww-daemon --no-cache >/dev/null 2>&1 || true
+        for _ in {1..50}; do awww query >/dev/null 2>&1 && break; sleep 0.1; done
+    fi
+    awww img "$STATE/wallpaper" --transition-type "$1" --transition-duration 1 --transition-fps 60 || true
+    if [[ -f "$BLUR" ]]; then
+        local old; old="$(pgrep -u "$UID" -x swaybg || true)"
+        setsid -f swaybg -m fill -i "$BLUR" >/dev/null 2>&1 || true
+        sleep 0.3
+        # shellcheck disable=SC2086
+        [[ -z "$old" ]] || kill $old 2>/dev/null || true
+    fi
+}
+
+make_blur() {
+    local im=magick; command -v magick >/dev/null || im=convert
+    command -v "$im" >/dev/null || return 0
+    "$im" "$1[0]" -resize '1280x1280>' -blur 0x18 -fill black -colorize 25% -quality 88 "$BLUR.tmp.jpg" \
+        && mv -f "$BLUR.tmp.jpg" "$BLUR"
+}
+
+set_wall() {
+    local file; file="$(realpath -e -- "$1")" || { echo "nr-wallpaper: no such file: $1" >&2; exit 1; }
+    ln -sfn "$file" "$STATE/wallpaper"
+    make_blur "$file"
+    show "${2:-grow}"
+}
+
+case "${1:-}" in
+    set) [[ -n "${2:-}" ]] || { echo "usage: nr-wallpaper set FILE" >&2; exit 1; }; set_wall "$2" ;;
+    restore)
+        if [[ ! -e "$STATE/wallpaper" ]]; then
+            first="$(find_all | head -n1)"; [[ -n "$first" ]] || exit 0
+            set_wall "$first" none
+        else
+            [[ -f "$BLUR" ]] || make_blur "$STATE/wallpaper"
+            show none
+        fi ;;
+    random) file="$(find_all | shuf -n1)"; [[ -z "$file" ]] || set_wall "$file" ;;
+    pick)
+        mapfile -t files < <(find_all)
+        index="$(for f in "${files[@]}"; do
+            b="$(basename "$f")"; printf '%s\0icon\x1f%s\n' "${b%.*}" "$f"
+        done | rofi -dmenu -i -p Wallpaper -format i -theme gallery)" || exit 0
+        [[ "$index" =~ ^[0-9]+$ ]] && set_wall "${files[$index]}" ;;
+    *) echo "usage: nr-wallpaper set FILE | restore | pick | random"; exit 1 ;;
+esac
