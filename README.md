@@ -56,11 +56,23 @@ Other options: `./install.sh --help`.
 | Group | Pages |
 | --- | --- |
 | Connections | Network (Wi-Fi, wired, VPN), Bluetooth |
-| Devices | Sound, Displays (brightness, resolution, night light), Keyboard, Mouse and touchpad, Printers |
-| Look | Colors and wallpaper, Fonts and icons, Windows, Effects, Waybar, Bar modules, Rofi, Notifications, Terminal |
-| System | Power, Startup, Shortcuts, Default apps, Users, Date and time, Language, Storage, Updates, Privacy, Accessibility, Login screen, About |
+| Screen and sound | Displays (brightness, resolution, night light), Sound (volume, balance, devices, apps) |
+| Input | Keyboard, Mouse and touchpad, Shortcuts |
+| Look | Colors and wallpaper, Fonts and icons, Windows, Effects |
+| Bar and menus | Waybar, Bar modules, Rofi, Notifications |
+| Apps | Default apps, Startup, Terminal |
+| Accounts | Users, Login screen, Privacy |
+| System | Power, Storage, Updates, Printers, Date and time, Language, Accessibility |
+| About | Distribution, desktop and hardware |
 
-`Ctrl+F` searches all of it. Pages for the running system apply right away; the others have **Save** and **Undo last save**, up to 20 steps.
+The groups are in the sidebar and their pages are tabs. `Ctrl+Page Down` and `Ctrl+Page Up` switch tabs.
+
+**Users** adds and removes accounts, and changes names, pictures, passwords, account types, shells and groups. It can also block an account or sign someone out.
+You can't block or remove your own account, or take the administrator role from the last one who has it.
+
+**Default apps** also covers any other file type: type its ending and choose an app. `Mod+Return`, `Mod+E` and `Mod+B` open the terminal, file manager and browser you choose there.
+
+`Ctrl+F` searches everything. Pages for the running system apply right away; the others have **Save** and **Undo last save**, up to 20 steps.
 Before saving, the app asks niri to check the result. Monitor changes go back by themselves after 15 seconds unless you keep them.
 `desktop-studio --page Sound` opens one page, which is what clicking the Waybar icons does.
 

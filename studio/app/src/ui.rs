@@ -5,6 +5,7 @@ use crate::Res;
 use gtk::prelude::*;
 use gtk::{gdk, gdk_pixbuf, gio, glib, pango};
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -20,7 +21,6 @@ window, .root { background: @base; color: @text; font-family: Inter, sans-serif;
 .side { padding: 16px 12px 12px 12px; }
 .foot { padding: 12px 20px; }
 .brand { font-size: 16px; font-weight: 600; padding: 2px 10px 10px 10px; }
-.group { color: alpha(@subtext, .8); font-size: 12px; font-weight: 600; padding: 12px 10px 4px 10px; }
 .page-title { font-size: 24px; font-weight: 600; }
 .heading { font-size: 15px; font-weight: 600; margin-top: 14px; }
 .hint { color: @subtext; font-size: 12px; }
@@ -29,10 +29,16 @@ window, .root { background: @base; color: @text; font-family: Inter, sans-serif;
 .warn { border: 1px solid @yellow; }
 
 list, listbox, flowbox { background: transparent; color: @text; }
-.nav > row { border-radius: 9px; padding: 8px 10px; margin: 1px 0; color: @subtext; background: transparent; outline-color: @accent; }
-.nav > row.head { padding: 0; }
+.nav > row { border-radius: 9px; padding: 10px 12px; margin: 1px 0; color: @subtext; background: transparent; outline-color: @accent; }
 .nav > row.activatable:hover { background: @base; }
 .nav > row:selected { background: @surface; color: @text; }
+.nav > row:selected image { color: @accent; }
+.tabs { background: @mantle; padding: 10px 24px; }
+button.tab { background: transparent; border-color: transparent; color: @subtext; padding: 5px 13px; }
+button.tab:hover { background: @base; border-color: transparent; color: @text; }
+button.tab:focus-visible { border-color: @accent; }
+button.tab.current { background: @surface; color: @text; }
+.name { font-size: 22px; font-weight: 600; }
 .plain { background: @mantle; border-radius: 12px; padding: 6px; }
 .plain > row { padding: 5px 10px; background: transparent; border-radius: 8px; }
 
@@ -59,7 +65,7 @@ entry { padding: 0 10px; }
 spinbutton > text { padding: 0 4px 0 10px; min-width: 40px; }
 spinbutton > button { background: transparent; border: none; border-radius: 6px; padding: 0 8px; color: @subtext; }
 spinbutton > button:hover { color: @text; }
-entry:focus-within, spinbutton:focus-within { border-color: @accent; }
+entry:focus-within, spinbutton:focus-within, popover entry:focus-within { border-color: @accent; outline: none; }
 entry > text > placeholder { color: @subtext; opacity: .75; }
 entry image { color: @subtext; }
 selection, entry selection { background: @accent; color: @base; }
@@ -72,6 +78,7 @@ switch > image { color: transparent; }
 
 scale { padding: 6px 0; }
 scale > trough { background: @surface; border-radius: 4px; min-height: 6px; outline: none; border: none; }
+scale > marks { color: @overlay; }
 scale > trough > highlight { margin: 0; background: @accent; border-radius: 4px; border: none; }
 scale > trough > slider { background: @text; border: none; box-shadow: none; min-width: 16px; min-height: 16px; margin: -6px; border-radius: 9px; }
 scale:focus-visible > trough > slider { background: @accent; }
@@ -345,15 +352,19 @@ pub fn color(value: &str, change: impl Fn(&str) + 'static) -> gtk::Box {
 }
 /// Sends its value at most ten times a second.
 pub fn slider(value: i32, low: i32, high: i32, change: impl Fn(i32) + 'static) -> gtk::Box {
+    slider_with(value, low, high, |v| format!("{v}%"), change).0
+}
+/// Also returns the slider itself.
+pub fn slider_with(value: i32, low: i32, high: i32, show: impl Fn(i32) -> String + 'static, change: impl Fn(i32) + 'static) -> (gtk::Box, gtk::Scale) {
     let s = gtk::Scale::with_range(gtk::Orientation::Horizontal, low as f64, high as f64, 1.0);
     s.set_value(value as f64);
     s.set_width_request(230);
     no_scroll(&s);
-    let text = gtk::Label::builder().label(format!("{value}%")).width_chars(5).xalign(1.0).build();
+    let text = gtk::Label::builder().label(show(value)).width_chars(5).xalign(1.0).build();
     let (t, waiting, change) = (text.clone(), Rc::new(Cell::new(false)), Rc::new(change));
     s.connect_value_changed(move |s| {
         TOUCHED.set(Some(Instant::now()));
-        t.set_text(&format!("{:.0}%", s.value()));
+        t.set_text(&show(s.value() as i32));
         if !waiting.replace(true) {
             let (s, waiting, change) = (s.clone(), waiting.clone(), change.clone());
             glib::timeout_add_local_once(Duration::from_millis(100), move || {
@@ -362,7 +373,7 @@ pub fn slider(value: i32, low: i32, high: i32, change: impl Fn(i32) + 'static) -
             });
         }
     });
-    beside(&[s.upcast_ref(), text.upcast_ref()])
+    (beside(&[s.upcast_ref(), text.upcast_ref()]), s)
 }
 pub fn meter(part: f64) -> gtk::ProgressBar {
     gtk::ProgressBar::builder().fraction(part.clamp(0.0, 1.0)).width_request(180).valign(gtk::Align::Center).build()
@@ -564,11 +575,93 @@ pub fn pictures_folder() -> PathBuf {
 }
 
 // ---------- the window ----------
-pub type Groups = &'static [(&'static str, &'static [&'static str])];
+/// One entry of the sidebar: name, icon and pages. Several pages become tabs.
+pub struct Group {
+    pub name: &'static str,
+    pub icon: &'static str,
+    pub pages: &'static [&'static str],
+}
+pub type Groups = &'static [Group];
+
+/// The sidebar and the tabs above the page.
+pub struct Nav {
+    pub list: gtk::ListBox,
+    tabs: gtk::Box,
+    groups: Groups,
+    page: RefCell<String>,
+    /// The page last seen in each group
+    last: RefCell<HashMap<usize, &'static str>>,
+    #[allow(clippy::type_complexity)]
+    show: RefCell<Option<Rc<dyn Fn(&str)>>>,
+}
+impl Nav {
+    fn new(groups: Groups) -> Rc<Nav> {
+        let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Browse).build();
+        list.add_css_class("nav");
+        for g in groups {
+            let line = gtk::Box::builder().spacing(12).build();
+            line.append(&gtk::Image::from_icon_name(g.icon));
+            line.append(&label(g.name, ""));
+            let r = gtk::ListBoxRow::builder().child(&line).build();
+            r.update_property(&[gtk::accessible::Property::Label(g.name)]);
+            if g.pages.len() > 1 {
+                r.set_tooltip_text(Some(&g.pages.join(", ")));
+            }
+            list.append(&r);
+        }
+        let tabs = gtk::Box::builder().spacing(4).visible(false).build();
+        tabs.add_css_class("tabs");
+        let me = Rc::new(Nav { list, tabs, groups, page: RefCell::default(), last: RefCell::default(), show: RefCell::default() });
+        let nav = me.clone();
+        me.list.connect_row_selected(move |_, row| {
+            let Some(i) = row.map(|r| r.index() as usize) else { return };
+            let g = &nav.groups[i];
+            if !g.pages.contains(&nav.page.borrow().as_str()) {
+                let page = nav.last.borrow().get(&i).copied().unwrap_or(g.pages[0]);
+                nav.go(page);
+            }
+        });
+        me
+    }
+    pub fn on_page(&self, show: impl Fn(&str) + 'static) {
+        *self.show.borrow_mut() = Some(Rc::new(show));
+    }
+    pub fn go(self: &Rc<Self>, page: &str) {
+        let Some((i, page)) = self.groups.iter().enumerate().find_map(|(i, g)| Some((i, *g.pages.iter().find(|p| **p == page)?))) else { return };
+        *self.page.borrow_mut() = page.to_owned();
+        self.last.borrow_mut().insert(i, page);
+        self.list.select_row(self.list.row_at_index(i as i32).as_ref());
+        clear(&self.tabs);
+        let pages = self.groups[i].pages;
+        self.tabs.set_visible(pages.len() > 1);
+        for name in pages {
+            let nav = self.clone();
+            let tab = button(name, move || nav.go(name));
+            tab.add_css_class("tab");
+            if *name == page {
+                tab.add_css_class("current");
+                tab.update_state(&[gtk::accessible::State::Selected(Some(true))]);
+            }
+            self.tabs.append(&tab);
+        }
+        let show = self.show.borrow().clone();
+        if let Some(show) = show {
+            show(page);
+        }
+    }
+    /// Move to the next or previous tab.
+    fn turn(self: &Rc<Self>, by: i32) {
+        let now = self.page.borrow().clone();
+        if let Some(pages) = self.groups.iter().map(|g| g.pages).find(|p| p.contains(&now.as_str())) {
+            let i = pages.iter().position(|p| *p == now).unwrap_or(0) as i32;
+            self.go(pages[(i + by).rem_euclid(pages.len() as i32) as usize]);
+        }
+    }
+}
 
 pub struct Shell {
     pub window: Win,
-    pub nav: gtk::ListBox,
+    pub nav: Rc<Nav>,
     pub stack: gtk::Stack,
     pub side: gtk::Box,
     pub status: gtk::Label,
@@ -583,21 +676,8 @@ impl Shell {
         let side = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).width_request(214).build();
         side.add_css_class("side");
         side.append(&label(title, "brand"));
-        let nav = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Browse).build();
-        nav.add_css_class("nav");
-        for (group, pages) in groups {
-            if !group.is_empty() {
-                let head = gtk::ListBoxRow::builder().child(&label(group, "group")).selectable(false).activatable(false).focusable(false).build();
-                head.add_css_class("head");
-                nav.append(&head);
-            }
-            for page in *pages {
-                let r = gtk::ListBoxRow::builder().child(&label(page, "")).build();
-                r.set_widget_name(page);
-                nav.append(&r);
-            }
-        }
-        side.append(&gtk::ScrolledWindow::builder().child(&nav).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build());
+        let nav = Nav::new(groups);
+        side.append(&gtk::ScrolledWindow::builder().child(&nav.list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build());
         let stack = gtk::Stack::builder().hexpand(true).vexpand(true).transition_type(gtk::StackTransitionType::Crossfade).transition_duration(110).build();
         let status = label("", "hint");
         status.set_hexpand(true);
@@ -609,6 +689,7 @@ impl Shell {
             foot.append(w);
         }
         let right = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
+        right.append(&nav.tabs);
         right.append(&stack);
         right.append(&foot);
         let both = gtk::Box::builder().build();
@@ -624,18 +705,19 @@ impl Shell {
             glib::Propagation::Stop
         });
         keys.add_shortcut(gtk::Shortcut::new(gtk::ShortcutTrigger::parse_string("<Control>s"), Some(action)));
+        for (key, by) in [("<Control>Page_Down", 1), ("<Control>Page_Up", -1)] {
+            let nav = nav.clone();
+            let action = gtk::CallbackAction::new(move |_, _| {
+                nav.turn(by);
+                glib::Propagation::Stop
+            });
+            keys.add_shortcut(gtk::Shortcut::new(gtk::ShortcutTrigger::parse_string(key), Some(action)));
+        }
         window.add_controller(keys);
         Shell { window, nav, stack, side, status, undo, preview, save }
     }
     pub fn go(&self, page: &str) {
-        let mut i = 0;
-        while let Some(r) = self.nav.row_at_index(i) {
-            if r.widget_name() == page {
-                self.nav.select_row(Some(&r));
-                return;
-            }
-            i += 1;
-        }
+        self.nav.go(page);
     }
 }
 

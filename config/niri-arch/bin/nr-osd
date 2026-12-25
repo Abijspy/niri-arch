@@ -8,9 +8,15 @@ show() { # text percent
 }
 level() { wpctl get-volume "$1" | awk '{printf "%d %s", $2 * 100 + 0.5, ($3 == "[MUTED]" ? "muted" : "on")}'; }
 
+step() { # Desktop Studio keeps the left/right balance; wpctl is the fallback
+    "$HOME/.local/bin/desktop-studio" --volume "$1" 2>/dev/null && return
+    [[ "$1" == -* ]] || wpctl set-mute @DEFAULT_AUDIO_SINK@ 0
+    wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ "${1#[+-]}%${1:0:1}"
+}
+
 case "${1:-} ${2:-}" in
-    "volume up")   wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+ ;;
-    "volume down") wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- ;;
+    "volume up")   step +5 ;;
+    "volume down") step -5 ;;
     "volume mute") wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle ;;
     "mic mute")    wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle ;;
     "brightness up")   brightnessctl -q --class=backlight set 5%+ ;;

@@ -389,6 +389,32 @@ pub struct Volume {
     pub name: String,
     pub percent: i32,
     pub mute: bool,
+    /// Such as front-left and front-right
+    pub channels: Vec<String>,
+    /// -100 is only left, 100 only right
+    pub balance: i32,
+}
+impl Volume {
+    pub fn stereo(&self) -> bool {
+        let any = |side: &str| self.channels.iter().any(|c| c.contains(side));
+        any("left") && any("right")
+    }
+}
+/// The balance of (channel, percent) pairs, from the loudest one on each side
+fn balance_of(levels: &[(String, i32)]) -> i32 {
+    let side = |name: &str| levels.iter().filter(|l| l.0.contains(name)).map(|l| l.1).max().unwrap_or(0) as f64;
+    let (left, right) = (side("left"), side("right"));
+    let most = left.max(right);
+    if most == 0.0 { 0 } else { ((right - left) / most * 100.0).round() as i32 }
+}
+/// The level of each channel for a volume and balance
+fn levels(channels: &[String], percent: i32, balance: i32) -> Vec<i32> {
+    let part = |c: &String| match balance {
+        b if b > 0 && c.contains("left") => 100 - b,
+        b if b < 0 && c.contains("right") => 100 + b,
+        _ => 100,
+    };
+    channels.iter().map(|c| (percent as f64 * part(c) as f64 / 100.0).round() as i32).collect()
 }
 #[derive(Clone, PartialEq, Debug)]
 pub struct Card {
@@ -409,13 +435,15 @@ pub struct Sound {
 
 pub fn sound() -> Res<Sound> {
     let list = |kind: &str| -> Res<Vec<Value>> {
-        let out = run(&["pactl", "--format=json", "list", kind])?;
+        let out = run(&["pactl", "--format=json", "list", kind])
+            .map_err(|e| if e.contains("onnection") { "The sound service isn't running. Install pipewire-pulse, or log in again.".into() } else { e })?;
         serde_json::from_str(if out.trim().is_empty() { "[]" } else { &out }).map_err(|_| "The sound service gave an unexpected answer.".into())
     };
     let text = |v: &Value| v.as_str().unwrap_or("").to_owned();
     let volume = |v: &Value, id: String, name: String| {
-        let first = v["volume"].as_object().and_then(|o| o.values().next()).map(|c| text(&c["value_percent"])).unwrap_or_default();
-        Volume { id, name, percent: first.trim_matches(['%', ' ']).parse().unwrap_or(0), mute: v["mute"] == true }
+        let read = |c: &Value| c["value_percent"].as_str().and_then(|p| p.trim_matches(['%', ' ']).parse().ok()).unwrap_or(0);
+        let all: Vec<(String, i32)> = v["volume"].as_object().map(|o| o.iter().map(|(k, c)| (k.clone(), read(c))).collect()).unwrap_or_default();
+        Volume { id, name, percent: all.iter().map(|l| l.1).max().unwrap_or(0), mute: v["mute"] == true, balance: balance_of(&all), channels: all.into_iter().map(|l| l.0).collect() }
     };
     let devices = |kind: &str| -> Res<Vec<Volume>> { Ok(list(kind)?.iter().map(|v| volume(v, text(&v["name"]), text(&v["description"]))).collect()) };
     let apps = list("sink-inputs")?;
@@ -448,9 +476,22 @@ pub fn sound() -> Res<Sound> {
     })
 }
 
-/// kind: sink, source or sink-input
-pub fn set_volume(kind: &str, id: &str, percent: i32) -> Res<()> {
-    done(run(&["pactl", &format!("set-{kind}-volume"), id, &format!("{}%", percent.clamp(0, 150))]))
+/// kind: sink, source or sink-input. Volume and balance go together, or one would undo the other.
+pub fn set_volume(kind: &str, id: &str, channels: &[String], percent: i32, balance: i32) -> Res<()> {
+    let mut command = vec!["pactl".to_owned(), format!("set-{kind}-volume"), id.to_owned()];
+    command.extend(levels(channels, percent.clamp(0, 150), balance.clamp(-100, 100)).iter().map(|l| format!("{l}%")));
+    done(run(&command))
+}
+/// Louder or quieter on the current output, for the volume keys. Keeps the balance.
+pub fn step_volume(step: i32) -> Res<()> {
+    let now = sound()?;
+    let out = now.outputs.iter().find(|v| v.id == now.output).ok_or("No sound output was found.")?;
+    if step > 0 && out.mute {
+        set_mute("sink", &out.id, false)?;
+    }
+    // Quieter always works; louder stops at 100%
+    let percent = (out.percent + step).clamp(0, out.percent.max(100));
+    set_volume("sink", &out.id, &out.channels, percent, out.balance)
 }
 pub fn set_mute(kind: &str, id: &str, on: bool) -> Res<()> {
     done(run(&["pactl", &format!("set-{kind}-mute"), id, if on { "1" } else { "0" }]))
@@ -627,34 +668,85 @@ pub fn set_system_layout(layout: &str, variant: &str) -> Res<()> {
 pub struct Person {
     pub name: String,
     pub full: String,
+    pub id: u32,
+    pub home: String,
+    pub shell: String,
     pub admin: bool,
     pub me: bool,
+    pub groups: Vec<String>,
+    /// Logged in right now
+    pub online: bool,
 }
-pub fn people() -> Res<Vec<Person>> {
-    let groups = fs::read_to_string("/etc/group").unwrap_or_default();
-    let admins: BTreeSet<&str> = groups
-        .lines()
-        .map(|l| l.split(':').collect::<Vec<_>>())
-        .filter(|p| p.len() == 4 && (p[0] == "wheel" || p[0] == "sudo"))
-        .flat_map(|p| p[3].split(','))
-        .collect();
-    let me = uid();
-    let passwd = fs::read_to_string("/etc/passwd").map_err(|e| e.to_string())?;
-    Ok(passwd
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Accounts {
+    pub people: Vec<Person>,
+    pub shells: Vec<String>,
+    /// Groups worth offering, with what they allow. Only those that exist here.
+    pub groups: Vec<(String, &'static str)>,
+}
+const ADMINS: [&str; 2] = ["wheel", "sudo"];
+const GROUPS: [(&str, &str); 12] = [
+    ("audio", "Direct access to sound cards. Normally not needed."),
+    ("video", "Direct access to cameras and screen brightness."),
+    ("input", "Read all keyboards and mice, for tools such as key remappers."),
+    ("storage", "Manage removable drives."),
+    ("lp", "Manage printers."),
+    ("scanner", "Use scanners."),
+    ("uucp", "Use serial ports, for example for Arduino boards."),
+    ("wireshark", "Capture network traffic."),
+    ("kvm", "Run virtual machines at full speed."),
+    ("libvirt", "Manage virtual machines."),
+    ("docker", "Use Docker. This gives full control of the computer."),
+    ("gamemode", "Let games raise their priority."),
+];
+
+pub fn read_people(passwd: &str, group: &str, me: u32, online: &[String]) -> Vec<Person> {
+    let groups: Vec<Vec<&str>> = group.lines().map(|l| l.split(':').collect()).filter(|p: &Vec<&str>| p.len() == 4).collect();
+    let mut out: Vec<Person> = passwd
         .lines()
         .map(|l| l.split(':').collect::<Vec<_>>())
         .filter(|p| p.len() == 7)
         .filter_map(|p| {
             let id: u32 = p[2].parse().ok()?;
             let person = (1000..60000).contains(&id) && !p[6].ends_with("nologin") && !p[6].ends_with("false");
+            let inside: Vec<String> = groups.iter().filter(|g| g[3].split(',').any(|m| m == p[0]) || g[2] == p[3]).map(|g| g[0].to_owned()).collect();
             (id == me || person).then(|| Person {
                 name: p[0].into(),
                 full: p[4].split(',').next().unwrap_or("").into(),
-                admin: admins.contains(p[0]),
+                id,
+                home: p[5].into(),
+                shell: p[6].into(),
+                admin: id == 0 || inside.iter().any(|g| ADMINS.contains(&g.as_str())),
                 me: id == me,
+                online: online.iter().any(|o| o == p[0]),
+                groups: inside,
             })
         })
-        .collect())
+        .collect();
+    out.sort_by_key(|p| (!p.me, p.name.clone()));
+    out
+}
+pub fn accounts() -> Res<Accounts> {
+    let read = |path: &str| fs::read_to_string(path).unwrap_or_default();
+    let group = read("/etc/group");
+    let online: Vec<String> = quiet(&["loginctl", "list-users", "--no-legend"]).lines().filter_map(|l| Some(l.split_whitespace().nth(1)?.to_owned())).collect();
+    let exists = |name: &str| group.lines().any(|l| l.split(':').next() == Some(name));
+    let mut shells: Vec<String> = vec![];
+    for shell in read("/etc/shells").lines().map(str::trim).filter(|l| l.starts_with('/') && Path::new(l).is_file()) {
+        // /bin and /usr/bin are the same folder on Arch, so each shell is listed twice
+        let name = shell.rsplit('/').next().unwrap_or("");
+        if !["git-shell", "nologin", "false", "systemd-home-fallback-shell", "tmux", "screen"].contains(&name) && !shells.iter().any(|s| s.rsplit('/').next() == Some(name)) {
+            shells.push(shell.to_owned());
+        }
+    }
+    Ok(Accounts {
+        people: read_people(&read("/etc/passwd"), &group, uid(), &online),
+        shells,
+        groups: GROUPS.iter().filter(|g| exists(g.0)).map(|g| (g.0.to_owned(), g.1)).collect(),
+    })
+}
+pub fn people() -> Res<Vec<Person>> {
+    accounts().map(|a| a.people)
 }
 pub fn my_name() -> String {
     people().ok().and_then(|l| l.into_iter().find(|p| p.me)).map(|p| p.name).unwrap_or_default()
@@ -666,6 +758,10 @@ fn check_name(name: &str) -> Res<()> {
         Err("User names use small letters, digits, - and _, and start with a letter.".into())
     }
 }
+fn not_me(name: &str, what: &str) -> Res<()> {
+    check_name(name)?;
+    if name == my_name() { Err(format!("You can't {what} the account you're using.")) } else { Ok(()) }
+}
 pub fn set_full_name(name: &str, full: &str) -> Res<()> {
     check_name(name)?;
     if full.contains([':', ',', '=']) || full.chars().any(char::is_control) {
@@ -676,7 +772,7 @@ pub fn set_full_name(name: &str, full: &str) -> Res<()> {
 /// In a terminal, because passwd asks for the new password there.
 pub fn add_person(name: &str, admin: bool) -> Res<()> {
     check_name(name)?;
-    if people()?.iter().any(|p| p.name == name) {
+    if fs::read_to_string("/etc/passwd").unwrap_or_default().lines().any(|l| l.split(':').next() == Some(name)) {
         return Err(format!("{name} already exists."));
     }
     let groups = if admin { " -G wheel" } else { "" };
@@ -686,21 +782,58 @@ pub fn change_password(name: &str, me: bool) -> Res<()> {
     check_name(name)?;
     terminal(&if me { "passwd".to_owned() } else { format!("sudo passwd {name}") })
 }
+/// The person has to choose a new password at the next login.
+pub fn expire_password(name: &str) -> Res<()> {
+    not_me(name, "expire the password of")?;
+    done(run_long(&["pkexec", "passwd", "--expire", name]))
+}
 pub fn set_admin(name: &str, on: bool) -> Res<()> {
     check_name(name)?;
-    done(run_long(&["pkexec", "gpasswd", if on { "-a" } else { "-d" }, name, "wheel"]))
-}
-/// Keeps the home folder.
-pub fn remove_person(name: &str) -> Res<()> {
-    check_name(name)?;
-    if name == my_name() {
-        return Err("You can't remove the account you're using.".into());
+    if !on && !people()?.iter().any(|p| p.admin && p.name != name && p.id != 0) {
+        return Err(format!("{name} is the only administrator. Make someone else one first, or nobody could manage this computer."));
     }
-    done(run_long(&["pkexec", "userdel", name]))
+    set_group(name, "wheel", on)
+}
+pub fn set_group(name: &str, group: &str, on: bool) -> Res<()> {
+    check_name(name)?;
+    if group != "wheel" && !GROUPS.iter().any(|g| g.0 == group) {
+        return Err("That group can't be changed here.".into());
+    }
+    done(run_long(&["pkexec", "gpasswd", if on { "-a" } else { "-d" }, name, group]))
+}
+pub fn set_shell(name: &str, shell: &str) -> Res<()> {
+    check_name(name)?;
+    if !accounts()?.shells.iter().any(|s| s == shell) {
+        return Err("Choose a shell from the list.".into());
+    }
+    done(run_long(&["pkexec", "usermod", "-s", shell, name]))
+}
+/// Blocks password, key and automatic logins alike. Nothing is deleted.
+pub fn set_blocked(name: &str, on: bool) -> Res<()> {
+    not_me(name, "block")?;
+    let days = if on { "1" } else { "" }; // day 1 of 1970, so already over
+    done(run_long(&["pkexec", "usermod", if on { "-L" } else { "-U" }, "-e", days, name]))
+}
+pub fn sign_out(name: &str) -> Res<()> {
+    not_me(name, "sign out")?;
+    done(run_long(&["loginctl", "terminate-user", name]))
+}
+pub fn remove_person(name: &str, files: bool) -> Res<()> {
+    not_me(name, "remove")?;
+    if people()?.iter().any(|p| p.name == name && p.online) {
+        return Err(format!("{name} is logged in. Sign them out first."));
+    }
+    let mut command = vec!["pkexec", "userdel"];
+    if files {
+        command.push("-r");
+    }
+    command.push(name);
+    // 12: removed, but the home folder could not be deleted completely
+    done(run_with(&command, Run { seconds: 300, ok: &[0, 12], ..Run::default() }))
 }
 
 // ---------- apps ----------
-pub const APP_KINDS: [(&str, &[&str]); 9] = [
+pub const APP_KINDS: [(&str, &[&str]); 15] = [
     ("Web browser", &["text/html", "x-scheme-handler/http", "x-scheme-handler/https"]),
     ("File manager", &["inode/directory"]),
     ("Email", &["x-scheme-handler/mailto"]),
@@ -710,6 +843,12 @@ pub const APP_KINDS: [(&str, &[&str]); 9] = [
     ("Videos", &["video/mp4", "video/x-matroska", "video/webm", "video/quicktime", "video/x-msvideo"]),
     ("Music", &["audio/mpeg", "audio/flac", "audio/ogg", "audio/x-wav", "audio/mp4"]),
     ("Archives", &["application/zip", "application/x-tar", "application/x-compressed-tar", "application/x-7z-compressed", "application/x-xz-compressed-tar"]),
+    ("Documents", &["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/msword", "application/vnd.oasis.opendocument.text", "application/rtf"]),
+    ("Spreadsheets", &["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel", "application/vnd.oasis.opendocument.spreadsheet", "text/csv"]),
+    ("Presentations", &["application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.ms-powerpoint", "application/vnd.oasis.opendocument.presentation"]),
+    ("E-books", &["application/epub+zip", "application/x-mobipocket-ebook"]),
+    ("Calendar", &["text/calendar", "x-scheme-handler/webcal"]),
+    ("Torrents", &["application/x-bittorrent", "x-scheme-handler/magnet"]),
 ];
 
 /// The [Desktop Entry] section of a .desktop file.
@@ -743,14 +882,9 @@ fn walk(folder: &Path, depth: usize, each: &mut dyn FnMut(&Path)) {
     }
 }
 
-#[derive(Clone, PartialEq, Debug)]
-pub struct AppKind {
-    pub kind: &'static str,
-    pub now: String,
-    pub apps: Vec<(String, String)>,
-}
-pub fn default_apps() -> Res<Vec<AppKind>> {
-    let mut apps: BTreeMap<String, HashMap<String, String>> = BTreeMap::new();
+type Apps = BTreeMap<String, HashMap<String, String>>;
+fn installed_apps() -> Apps {
+    let mut apps = Apps::new();
     for base in data_dirs().iter().map(|d| d.join("applications")) {
         walk(&base, 4, &mut |path| {
             if path.extension() == Some(OsStr::new("desktop")) {
@@ -760,27 +894,84 @@ pub fn default_apps() -> Res<Vec<AppKind>> {
             }
         });
     }
-    let name = |id: &str| apps.get(id).and_then(|a| a.get("Name")).cloned().unwrap_or(id.to_owned());
-    Ok(APP_KINDS
+    apps.retain(|_, a| a.get("Hidden").map(String::as_str) != Some("true"));
+    apps
+}
+fn has(app: &HashMap<String, String>, key: &str, value: &str) -> bool {
+    app.get(key).is_some_and(|v| v.split(';').any(|x| x == value))
+}
+/// (id, name) of the apps that fit, sorted by name. The one in use is always among them.
+fn choices(apps: &Apps, now: &str, fits: impl Fn(&HashMap<String, String>) -> bool) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> =
+        apps.iter().filter(|(id, a)| *id == now || fits(a)).map(|(id, a)| (id.clone(), a.get("Name").cloned().unwrap_or(id.clone()))).collect();
+    if !now.is_empty() && !out.iter().any(|f| f.0 == now) {
+        out.push((now.into(), format!("{now} (not installed)")));
+    }
+    out.sort_by_key(|f| f.1.to_lowercase());
+    out
+}
+fn default_for(mime: &str) -> String {
+    quiet(&["xdg-mime", "query", "default", mime]).trim().to_owned()
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct AppKind {
+    pub kind: &'static str,
+    pub now: String,
+    pub apps: Vec<(String, String)>,
+}
+pub fn default_apps() -> Res<Vec<AppKind>> {
+    let apps = installed_apps();
+    let mut out: Vec<AppKind> = APP_KINDS
         .iter()
         .map(|(kind, mimes)| {
-            let mut fits: Vec<(String, String)> = apps
-                .iter()
-                .filter(|(_, a)| a.get("MimeType").is_some_and(|m| m.split(';').any(|x| x == mimes[0])) && a.get("Hidden").map(String::as_str) != Some("true"))
-                .map(|(id, _)| (id.clone(), name(id)))
-                .collect();
-            let now = quiet(&["xdg-mime", "query", "default", mimes[0]]).trim().to_owned();
-            if !now.is_empty() && !fits.iter().any(|f| f.0 == now) {
-                fits.push((now.clone(), name(&now)));
-            }
-            fits.sort_by_key(|f| f.1.to_lowercase());
-            AppKind { kind, now, apps: fits }
+            let now = default_for(mimes[0]);
+            AppKind { kind, apps: choices(&apps, &now, |a| has(a, "MimeType", mimes[0])), now }
         })
-        .collect())
+        .collect();
+    // The freedesktop list that xdg-terminal-exec reads too
+    let list = fs::read_to_string(config_dir().join("xdg-terminals.list")).unwrap_or_default();
+    let now = list.lines().map(str::trim).find(|l| l.ends_with(".desktop")).unwrap_or("kitty.desktop").to_owned();
+    let terminals = choices(&apps, &now, |a| has(a, "Categories", "TerminalEmulator"));
+    out.insert(2, AppKind { kind: TERMINAL, apps: terminals, now });
+    Ok(out)
 }
+pub const TERMINAL: &str = "Terminal";
 pub fn set_default_app(kind: &str, id: &str) -> Res<()> {
+    if kind == TERMINAL {
+        let path = config_dir().join("xdg-terminals.list");
+        let old = fs::read_to_string(&path).unwrap_or_default();
+        let rest: String = old.lines().filter(|l| l.trim() != id).map(|l| format!("{l}\n")).collect();
+        return crate::settings::write(&path, &format!("{id}\n{rest}"));
+    }
     let mimes = APP_KINDS.iter().find(|k| k.0 == kind).ok_or("Unknown kind of file.")?.1;
     done(run(&[&["xdg-mime", "default", id], mimes].concat()))
+}
+
+/// What opens files with this ending: (type, app in use, all apps).
+/// Apps made for the type come first, then every app that opens files.
+pub fn apps_for(ending: &str) -> Res<(String, String, Vec<(String, String)>)> {
+    let ending = ending.trim().trim_start_matches(['*', '.']).to_lowercase();
+    if !matches(r"^[a-z0-9][a-z0-9.+_-]{0,19}$", &ending) {
+        return Err("Write a file ending such as svg or blend.".into());
+    }
+    let (mime, _) = gtk::gio::content_type_guess(Some(format!("file.{ending}")), None::<&[u8]>);
+    if mime == "application/octet-stream" {
+        return Err(format!("This computer doesn't know the file type .{ending}. Installing an app for it usually fixes that."));
+    }
+    let apps = installed_apps();
+    let now = default_for(&mime);
+    let mut list = choices(&apps, &now, |a| has(a, "MimeType", &mime));
+    let opens = |a: &HashMap<String, String>| a.get("NoDisplay").map(String::as_str) != Some("true") && a.get("Exec").is_some_and(|e| ["%f", "%F", "%u", "%U"].iter().any(|c| e.contains(c)));
+    for other in choices(&apps, "", opens) {
+        if !list.iter().any(|x| x.0 == other.0) {
+            list.push(other);
+        }
+    }
+    Ok((mime.into(), now, list))
+}
+pub fn set_app_for(mime: &str, id: &str) -> Res<()> {
+    done(run(&["xdg-mime", "default", id, mime]))
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -1056,32 +1247,93 @@ pub fn set_firewall(on: bool) -> Res<()> {
 }
 
 // ---------- about ----------
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Default)]
 pub struct About {
+    pub distro: String,
+    /// Icon names to try, best first
+    pub logos: Vec<String>,
+    pub tagline: String,
+    /// (title, address)
+    pub links: Vec<(&'static str, String)>,
     pub host: String,
-    pub rows: Vec<(&'static str, String)>,
+    pub sections: Vec<(&'static str, Vec<(&'static str, String)>)>,
+}
+/// KEY=value lines, with quotes removed
+pub fn read_release(text: &str) -> HashMap<String, String> {
+    text.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.trim().to_owned(), v.trim().trim_matches(['"', '\'']).to_owned())).collect()
+}
+fn day(seconds: &str) -> String {
+    let n: i64 = seconds.trim().parse().unwrap_or(0);
+    if n > 0 { quiet(&["date", "-d", &format!("@{n}"), "+%d %B %Y"]).trim().to_owned() } else { String::new() }
 }
 pub fn about() -> Res<About> {
-    let read = |path: &str| fs::read_to_string(path).unwrap_or_default();
-    let (os, cpu, memory) = (read("/etc/os-release"), read("/proc/cpuinfo"), read("/proc/meminfo"));
+    let read = |path: &str| fs::read_to_string(path).unwrap_or_default().trim().to_owned();
+    let os = read_release(&fs::read_to_string("/etc/os-release").or_else(|_| fs::read_to_string("/usr/lib/os-release")).unwrap_or_default());
+    let get = |key: &str| os.get(key).cloned().unwrap_or_default();
+    let (cpu, memory, id) = (read("/proc/cpuinfo"), read("/proc/meminfo"), get("ID"));
+    let distro = [get("PRETTY_NAME"), get("NAME")].into_iter().find(|n| !n.is_empty()).unwrap_or("Linux".into());
+
+    let build = [get("VERSION"), get("BUILD_ID")].into_iter().find(|v| !v.is_empty()).unwrap_or_default();
+    let version = if build == "rolling" { "Rolling release, always the newest".to_owned() } else { build };
+    let (packages, chosen, foreign, last) = if have("pacman") {
+        let count = |flag: &str| quiet(&["pacman", flag]).lines().count();
+        let log = fs::read("/var/log/pacman.log").unwrap_or_default();
+        let last = String::from_utf8_lossy(&log).lines().rfind(|l| l.contains("starting full system upgrade")).and_then(|l| Some(l.get(1..17)?.replace('T', " ")));
+        (count("-Qq"), count("-Qqe"), count("-Qqm"), last.unwrap_or_default())
+    } else {
+        (0, 0, 0, String::new())
+    };
+    let first = |command: &[&str]| quiet(command).lines().next().unwrap_or("").trim().to_owned();
+    let system = vec![
+        ("Distribution", distro.clone()),
+        ("Version", version),
+        ("Based on", get("ID_LIKE")),
+        ("Kernel", format!("Linux {}", read("/proc/sys/kernel/osrelease"))),
+        ("Architecture", std::env::consts::ARCH.to_owned()),
+        ("Packages", if packages > 0 { format!("{packages} installed, {chosen} chosen by you, {foreign} from the AUR or elsewhere") } else { String::new() }),
+        ("Installed on", day(&quiet(&["stat", "-c", "%W", "/"]))),
+        ("Last full update", last),
+        ("Running for", quiet(&["uptime", "-p"]).trim().trim_start_matches("up ").to_owned()),
+    ];
+
+    let env = |key: &str| std::env::var(key).unwrap_or_default();
+    let desktop = vec![
+        ("Window manager", first(&["niri", "--version"])),
+        ("Display system", match env("XDG_SESSION_TYPE").as_str() { "wayland" => "Wayland".into(), "x11" => "X11".into(), _ if !env("WAYLAND_DISPLAY").is_empty() => "Wayland".into(), _ => String::new() }),
+        ("Bar", first(&["waybar", "--version"])),
+        ("Launcher", first(&["rofi", "-version"]).trim_start_matches("Version: ").to_owned()),
+        ("Login screen", first(&["pacman", "-Q", "sddm"]).replace("sddm ", "SDDM ")),
+        ("Theme", crate::settings::palettes().get(&crate::settings::current_palette()).and_then(|p| p.get("name").cloned()).unwrap_or_default()),
+        ("Desktop Studio", env!("CARGO_PKG_VERSION").to_owned()),
+    ];
+
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
     let pci = quiet(&["lspci"]);
     let gpu = Regex::new(r"(?m)(?:VGA compatible|3D|Display) controller: (.*?)(?: \(rev .*\))?$").unwrap();
     let gpus: Vec<&str> = gpu.captures_iter(&pci).map(|c| c.get(1).unwrap().as_str()).collect();
-    let disk = quiet(&["df", "-B1", "--output=avail,size", "/"]);
-    let disk: Vec<u64> = disk.lines().nth(1).unwrap_or("").split_whitespace().filter_map(|n| n.parse().ok()).collect();
-    let kib: f64 = found(r"MemTotal:\s+(\d+)", &memory).and_then(|m| m.parse().ok()).unwrap_or(0.0);
-    let rows = vec![
-        ("System", found(r#"(?m)^PRETTY_NAME="?([^"\n]*)"#, &os).unwrap_or("Linux").to_owned()),
-        ("Kernel", read("/proc/sys/kernel/osrelease").trim().to_owned()),
-        ("Desktop", quiet(&["niri", "--version"]).trim().to_owned()),
+    let disk: Vec<u64> = quiet(&["df", "-B1", "--output=avail,size", "/"]).lines().nth(1).unwrap_or("").split_whitespace().filter_map(|n| n.parse().ok()).collect();
+    let gib = |key: &str| found(&format!(r"{key}:\s+(\d+)"), &memory).and_then(|m| m.parse::<f64>().ok()).unwrap_or(0.0) / 1024.0 / 1024.0;
+    let dmi = |name: &str| Some(read(&format!("/sys/class/dmi/id/{name}"))).filter(|v| !["", "To be filled by O.E.M.", "System manufacturer", "System Product Name", "Default string"].contains(&v.as_str()));
+    let (maker, model) = (dmi("sys_vendor").unwrap_or_default(), dmi("product_name").unwrap_or_default());
+    let hardware = vec![
+        ("Model", if model.starts_with(&maker) { model } else { format!("{maker} {model}").trim().to_owned() }),
         ("Processor", found(r"(?m)^model name\s*: (.*)$", &cpu).map(|c| format!("{c} ({threads} threads)")).unwrap_or_default()),
-        ("Memory", format!("{:.1} GiB", kib / 1024.0 / 1024.0)),
         ("Graphics", gpus.join("\n")),
+        ("Memory", format!("{:.1} GiB", gib("MemTotal"))),
+        ("Swap", if gib("SwapTotal") > 0.0 { format!("{:.1} GiB", gib("SwapTotal")) } else { String::new() }),
         ("System disk", if disk.len() == 2 { format!("{} free of {}", human(disk[0]), human(disk[1])) } else { String::new() }),
-        ("Running for", quiet(&["uptime", "-p"]).trim().trim_start_matches("up ").to_owned()),
+        ("Firmware", format!("{} {}", if Path::new("/sys/firmware/efi").is_dir() { "UEFI" } else { "BIOS" }, dmi("bios_version").unwrap_or_default()).trim().to_owned()),
     ];
-    Ok(About { host: read("/proc/sys/kernel/hostname").trim().into(), rows: rows.into_iter().filter(|r| !r.1.is_empty()).collect() })
+    let keep = |rows: Vec<(&'static str, String)>| rows.into_iter().filter(|r| !r.1.is_empty()).collect::<Vec<_>>();
+    let links = [("Website", "HOME_URL"), ("Documentation", "DOCUMENTATION_URL"), ("Get help", "SUPPORT_URL"), ("Report a bug", "BUG_REPORT_URL")];
+    Ok(About {
+        tagline: if id == "arch" { "A lightweight and flexible Linux distribution".into() } else { String::new() },
+        logos: [get("LOGO"), format!("{id}-logo"), format!("distributor-logo-{id}"), format!("distributor-logo-{id}linux")].into_iter().filter(|l| !l.is_empty()).collect(),
+        links: links.iter().map(|(t, k)| (*t, get(k))).filter(|l| l.1.starts_with("https://") || l.1.starts_with("http://")).collect(),
+        host: read("/proc/sys/kernel/hostname"),
+        sections: vec![("System", keep(system)), ("Desktop", keep(desktop)), ("Hardware", keep(hardware))],
+        distro,
+    })
 }
 pub fn set_host(name: &str) -> Res<()> {
     if !matches(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$", name) {
@@ -1127,6 +1379,46 @@ mod tests {
         let list = read_drives(json).unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!((list[0].name.as_str(), list[0].total, list[0].removable), ("Ultra", 60, true));
+    }
+
+    #[test]
+    fn accounts_from_files() {
+        let passwd = "root:x:0:0::/root:/bin/bash\nasha:x:1000:1000:Asha Rao,,,:/home/asha:/bin/fish\nguest:x:1001:1001::/home/guest:/bin/bash\nbot:x:1002:1002::/:/usr/bin/nologin\nhttp:x:33:33::/:/bin/bash\n";
+        let group = "wheel:x:998:asha\nvideo:x:985:guest,asha\nasha:x:1000:\n";
+        let list = read_people(passwd, group, 1001, &["asha".into()]);
+        assert_eq!(list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["guest", "asha"]);
+        assert_eq!((list[1].full.as_str(), list[1].admin, list[1].online, list[1].me), ("Asha Rao", true, true, false));
+        assert_eq!(list[1].groups, ["wheel", "video", "asha"]);
+        assert!(!list[0].admin && list[0].me);
+        assert!(set_group("asha", "shadow", true).is_err() && set_group("a b", "video", true).is_err());
+        assert!(set_shell("asha", "/bin/evil").is_err());
+    }
+
+    #[test]
+    fn release_file() {
+        let r = read_release("NAME=\"Arch Linux\"\nBUILD_ID=rolling\nLOGO=archlinux-logo\n# x\n");
+        assert_eq!((r["NAME"].as_str(), r["BUILD_ID"].as_str(), r["LOGO"].as_str()), ("Arch Linux", "rolling", "archlinux-logo"));
+    }
+
+    #[test]
+    fn file_endings() {
+        for bad in ["", "a b", "../x", "$(x)", "--x"] {
+            assert!(apps_for(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn balance() {
+        let two = ["front-left".to_owned(), "front-right".to_owned()];
+        assert_eq!(levels(&two, 60, 0), [60, 60]);
+        assert_eq!(levels(&two, 60, -50), [60, 30]);
+        assert_eq!(levels(&two, 60, 100), [0, 60]);
+        assert_eq!(levels(&["mono".into()], 60, 40), [60]);
+        for b in [-100, -35, 0, 20, 100] {
+            let now: Vec<(String, i32)> = two.iter().cloned().zip(levels(&two, 100, b)).collect();
+            assert_eq!(balance_of(&now), b);
+        }
+        assert_eq!(balance_of(&[("front-left".into(), 0), ("front-right".into(), 0)]), 0);
     }
 
     #[test]

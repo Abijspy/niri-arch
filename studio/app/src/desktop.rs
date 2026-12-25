@@ -12,17 +12,19 @@ use std::rc::Rc;
 
 pub const APP_ID: &str = "io.github.abijspy.DesktopStudio";
 
+const fn group(name: &'static str, icon: &'static str, pages: &'static [&'static str]) -> Group {
+    Group { name, icon, pages }
+}
 const GROUPS: Groups = &[
-    ("Connections", &["Network", "Bluetooth"]),
-    ("Devices", &["Sound", "Displays", "Keyboard", "Mouse and touchpad", "Printers"]),
-    ("Look", &["Colors", "Fonts and icons", "Windows", "Effects", "Waybar", "Bar modules", "Rofi", "Notifications", "Terminal"]),
-    (
-        "System",
-        &[
-            "Power", "Startup", "Shortcuts", "Default apps", "Users", "Date and time", "Language", "Storage", "Updates", "Privacy", "Accessibility",
-            "Login screen", "About",
-        ],
-    ),
+    group("Connections", "network-wireless-symbolic", &["Network", "Bluetooth"]),
+    group("Screen and sound", "video-display-symbolic", &["Displays", "Sound"]),
+    group("Input", "input-keyboard-symbolic", &["Keyboard", "Mouse and touchpad", "Shortcuts"]),
+    group("Look", "applications-graphics-symbolic", &["Colors", "Fonts and icons", "Windows", "Effects"]),
+    group("Bar and menus", "view-more-symbolic", &["Waybar", "Bar modules", "Rofi", "Notifications"]),
+    group("Apps", "view-app-grid-symbolic", &["Default apps", "Startup", "Terminal"]),
+    group("Accounts", "avatar-default-symbolic", &["Users", "Login screen", "Privacy"]),
+    group("System", "emblem-system-symbolic", &["Power", "Storage", "Updates", "Printers", "Date and time", "Language", "Accessibility"]),
+    group("About", "help-about-symbolic", &["About"]),
 ];
 
 const COLOR_NAMES: [(&str, &str); 14] = [
@@ -37,19 +39,24 @@ pub struct App {
     saved: RefCell<Data>,
     built: RefCell<HashMap<String, gtk::ScrolledWindow>>,
     page: RefCell<String>,
+    /// The account shown in detail on the Users page
+    pub person: RefCell<String>,
     /// The bar module to select again after the page is redrawn
     held: RefCell<String>,
 }
 
 fn pages() -> impl Iterator<Item = &'static str> {
-    GROUPS.iter().flat_map(|g| g.1.iter().copied())
+    GROUPS.iter().flat_map(|g| g.pages.iter().copied())
+}
+fn group_of(page: &str) -> &'static str {
+    GROUPS.iter().find(|g| g.pages.contains(&page)).map(|g| g.name).unwrap_or("")
 }
 
 /// Search ignores case and hyphens, so "wifi" finds "Wi-Fi".
 fn plain(text: &str) -> String {
     text.to_lowercase().replace('-', "")
 }
-/// (page, setting) for each match. Page names come first.
+/// (page, setting) for each match
 pub fn find(text: &str) -> Vec<(&'static str, &'static str)> {
     let words: Vec<String> = text.split_whitespace().map(plain).collect();
     if words.is_empty() {
@@ -59,11 +66,21 @@ pub fn find(text: &str) -> Vec<(&'static str, &'static str)> {
         .map(|p| (p, ""))
         .chain(SCHEMA.iter().map(|s| (s.page, s.label)))
         .chain(live::SEARCH.iter().flat_map(|(p, terms)| terms.iter().map(move |t| (*p, *t))));
-    all.filter(|(p, l)| {
-        let text = plain(&format!("{l} {p}"));
+    let fits = |text: &str| {
+        let text = plain(text);
         words.iter().all(|w| text.contains(w.as_str()))
-    })
-    .collect()
+    };
+    // Pages by name, then settings, then pages whose group fits
+    let mut out: Vec<(usize, (&str, &str))> = all
+        .filter_map(|(p, l)| match l {
+            "" if fits(p) => Some((0, (p, l))),
+            "" if fits(&format!("{p} {}", group_of(p))) => Some((2, (p, l))),
+            _ if !l.is_empty() && fits(&format!("{l} {p}")) => Some((1, (p, l))),
+            _ => None,
+        })
+        .collect();
+    out.sort_by_key(|x| x.0);
+    out.into_iter().map(|x| x.1).collect()
 }
 
 impl App {
@@ -75,15 +92,12 @@ impl App {
             data: RefCell::new(data),
             built: RefCell::default(),
             page: RefCell::default(),
+            person: RefCell::default(),
             held: RefCell::default(),
         });
         me.ui.preview.set_label("Preview Rofi");
         let a = me.clone();
-        me.ui.nav.connect_row_selected(move |_, row| {
-            if let Some(row) = row {
-                a.show(&row.widget_name());
-            }
-        });
+        me.ui.nav.on_page(move |page| a.show(page));
         let a = me.clone();
         me.ui.save.connect_clicked(move |_| a.save());
         let a = me.clone();
@@ -177,7 +191,7 @@ impl App {
         let results = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
         results.add_css_class("nav");
         let scroll = gtk::ScrolledWindow::builder().child(&results).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).visible(false).build();
-        let nav_area = self.ui.nav.ancestor(gtk::ScrolledWindow::static_type()).unwrap();
+        let nav_area = self.ui.nav.list.ancestor(gtk::ScrolledWindow::static_type()).unwrap();
         self.ui.side.insert_child_after(&field, self.ui.side.first_child().as_ref());
         self.ui.side.append(&scroll);
         let hits: Rc<RefCell<Vec<(&str, &str)>>> = Rc::default();
@@ -192,8 +206,9 @@ impl App {
             for (page, name) in h.borrow().iter() {
                 let b = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
                 b.append(&label(if name.is_empty() { page } else { name }, ""));
-                if !name.is_empty() {
-                    b.append(&label(page, "hint"));
+                let place = if name.is_empty() { group_of(page).to_owned() } else { format!("{} › {page}", group_of(page)) };
+                if place != *page {
+                    b.append(&label(&place, "hint"));
                 }
                 r.append(&b);
             }
@@ -766,6 +781,7 @@ pub fn main() -> glib::ExitCode {
     let quick = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["--apply"] => Some(settings::apply(&settings::load(), false)),
         ["--undo"] => Some(settings::undo()),
+        ["--volume", step] => Some(step.parse().map_err(|_| "Write a step such as +5 or -5.".into()).and_then(crate::system::step_volume)),
         [] | ["--page", _] => None,
         ["--version"] => {
             println!("desktop-studio {}", env!("CARGO_PKG_VERSION"));
@@ -773,7 +789,7 @@ pub fn main() -> glib::ExitCode {
         }
         _ => {
             println!(
-                "Desktop Studio: all settings of the desktop in one window.\n\n  desktop-studio                open the window\n  desktop-studio --page Sound   open it on one page\n  desktop-studio --apply        write the override files again from studio.json\n  desktop-studio --undo         revert the last save\n\nPages: {}",
+                "Desktop Studio: all settings of the desktop in one window.\n\n  desktop-studio                open the window\n  desktop-studio --page Sound   open it on one page\n  desktop-studio --apply        write the override files again from studio.json\n  desktop-studio --undo         revert the last save\n  desktop-studio --volume +5    louder, keeping the balance\n\nPages: {}",
                 pages().collect::<Vec<_>>().join(", ")
             );
             return if args == ["--help"] { glib::ExitCode::SUCCESS } else { glib::ExitCode::FAILURE };
@@ -837,6 +853,10 @@ mod tests {
         for (page, _) in live::SEARCH {
             assert!(pages().any(|p| p == *page), "{page}");
         }
+        let mut all: Vec<_> = pages().collect();
+        all.sort();
+        all.dedup();
+        assert_eq!((all.len(), pages().count()), (29, 29));
         // Two settings with one name would be confusing in search results
         let mut names: Vec<_> = SCHEMA.iter().map(|s| (s.page, s.label)).collect();
         names.sort();

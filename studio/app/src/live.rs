@@ -17,7 +17,7 @@ pub fn hint(page: &str) -> &'static str {
         "Displays" => "Brightness applies right away. After saving monitor changes you have 15 seconds to confirm, or the old settings come back.",
         "Fonts and icons" => "These apply right away to apps made with GTK. Some apps need to be reopened.",
         "Power" => "Power mode applies right away. The settings below it need Save.",
-        "Default apps" => "Which app opens each kind of file. Applies right away.",
+        "Default apps" => "Which app opens each kind of file. Applies right away, also to the shortcuts for terminal, files and browser.",
         "Users" => "Changes ask for an administrator password.",
         "Date and time" => "Changes apply right away and may ask for an administrator password.",
         "Language" => "Changes ask for an administrator password and show after you log in again.",
@@ -31,7 +31,7 @@ pub fn hint(page: &str) -> &'static str {
 pub const SEARCH: &[(&str, &[&str])] = &[
     ("Network", &["Wi-Fi", "Ethernet", "VPN", "Join a hidden network", "IP address", "Advanced connections"]),
     ("Bluetooth", &["Pair a device", "Headphones"]),
-    ("Sound", &["Volume", "Speakers and output", "Microphone and input", "App volume", "Headset profile"]),
+    ("Sound", &["Volume", "Balance", "Speakers and output", "Microphone and input", "App volume", "Headset profile"]),
     ("Displays", &["Brightness", "Resolution and refresh rate", "Scale", "Rotation", "Position", "Variable refresh rate"]),
     ("Printers", &["Printing service", "Default printer", "Add a printer"]),
     ("Colors", &["Theme", "Wallpaper", "Make your own theme"]),
@@ -41,8 +41,8 @@ pub const SEARCH: &[(&str, &[&str])] = &[
     ("Power", &["Battery", "Power mode", "Closing the lid"]),
     ("Startup", &["Startup apps", "Start with the desktop"]),
     ("Shortcuts", &["Keyboard shortcuts"]),
-    ("Default apps", &["Web browser", "File manager", "Email", "Text files", "PDF files", "Pictures", "Videos", "Music", "Archives"]),
-    ("Users", &["Password", "Your picture", "Full name", "Add a user", "Administrator"]),
+    ("Default apps", &["Web browser", "File manager", "Terminal", "Email", "Text files", "PDF files", "Pictures", "Videos", "Music", "Archives", "Documents", "Spreadsheets", "Presentations", "E-books", "Calendar", "Torrents", "Other file types", "Open with"]),
+    ("Users", &["Password", "Picture", "Full name", "Add a user", "Account type", "Administrator", "Remove an account", "Block an account", "Groups and permissions", "Shell", "Sign out a user"]),
     ("Date and time", &["Time zone", "Set the time automatically"]),
     ("Language", &["Formats", "Add a language", "Keyboard layout of the login screen"]),
     ("Storage", &["Disk space", "Trash", "Old package files", "USB drives"]),
@@ -50,7 +50,7 @@ pub const SEARCH: &[(&str, &[&str])] = &[
     ("Privacy", &["Firewall", "Recent files list", "Clear clipboard history"]),
     ("Accessibility", &["Larger text", "Reduce motion in apps", "High contrast", "Screen reader"]),
     ("Login screen", &["SDDM", "Automatic login", "Login theme"]),
-    ("About", &["Computer name", "Kernel", "Memory", "Graphics"]),
+    ("About", &["Distribution", "Version", "Computer name", "Kernel", "Packages", "Processor", "Memory", "Graphics", "Model"]),
 ];
 
 pub type Refresh = Rc<dyn Fn()>;
@@ -77,6 +77,15 @@ impl<T: PartialEq + Send + 'static> Live<T> {
             if me.last.borrow().as_ref() == Some(&new) || (me.last.borrow().is_some() && me.held(&place)) {
                 return;
             }
+            // Redrawing must not move the page: keep the height, and take the focus out
+            // first, or GTK scrolls to whatever gets it next.
+            let scroll = place.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>().map(|w| w.vadjustment());
+            let before = scroll.as_ref().map(|s| s.value()).unwrap_or(0.0);
+            let window = &me.app.ui.window;
+            if gtk::prelude::GtkWindowExt::focus(window).is_some_and(|f| f.is_ancestor(&place)) {
+                gtk::prelude::GtkWindowExt::set_focus(window, gtk::Widget::NONE);
+            }
+            place.set_height_request(place.height());
             clear(&place);
             match &new {
                 Ok(data) => {
@@ -90,6 +99,12 @@ impl<T: PartialEq + Send + 'static> Live<T> {
                 Err(text) => place.append(&label(text, "")),
             }
             *me.last.borrow_mut() = Some(new);
+            glib::timeout_add_local_once(std::time::Duration::from_millis(60), move || {
+                place.set_height_request(-1);
+                if let Some(scroll) = scroll.filter(|s| before > 0.0 && s.value() != before) {
+                    scroll.set_value(before);
+                }
+            });
         });
     }
     /// Someone is using a control in here, so don't redraw under their hands.
@@ -168,7 +183,7 @@ pub fn section(app: &Rc<App>, page: &str, column: &gtk::Box) {
         "Power" => live(app, column, 20, power, draw_power),
         "Startup" => live(app, column, 0, autostart, draw_autostart),
         "Default apps" => live(app, column, 0, default_apps, draw_apps),
-        "Users" => live(app, column, 0, people, draw_people),
+        "Users" => live(app, column, 0, accounts, draw_people),
         "Date and time" => live(app, column, 0, clock, draw_clock),
         "Language" => live(app, column, 0, language, draw_language),
         "Storage" => live(app, column, 15, storage, draw_storage),
@@ -370,10 +385,19 @@ fn draw_bluetooth(app: &Rc<App>, b: &gtk::Box, d: &Bluetooth, r: &Refresh) {
 
 // ---------- devices ----------
 fn volume_row(app: &Rc<App>, b: &gtk::Box, name: &str, kind: &'static str, v: &Volume, r: &Refresh) {
-    let (a, id) = (app.clone(), v.id.clone());
+    // Volume and balance as they are now, shared by both sliders
+    let state = Rc::new(Cell::new((v.percent, v.balance)));
+    let send = {
+        let (a, v, state) = (app.clone(), v.clone(), state.clone());
+        Rc::new(move || {
+            let ((percent, balance), id, channels) = (state.get(), v.id.clone(), v.channels.clone());
+            soft(&a, move || set_volume(kind, &id, &channels, percent, balance));
+        })
+    };
+    let (s2, go) = (state.clone(), send.clone());
     let level = slider(v.percent, 0, v.percent.max(100), move |p| {
-        let id = id.clone();
-        soft(&a, move || set_volume(kind, &id, p));
+        s2.set((p, s2.get().1));
+        go();
     });
     let (a, r2, id, muted) = (app.clone(), r.clone(), v.id.clone(), v.mute);
     let mute = button(if muted { "Unmute" } else { "Mute" }, move || {
@@ -381,6 +405,18 @@ fn volume_row(app: &Rc<App>, b: &gtk::Box, name: &str, kind: &'static str, v: &V
         act(&a, Some(&r2), "", "", move || set_mute(kind, &id, !muted));
     });
     b.append(&row(name, &beside(&[level.upcast_ref(), mute.upcast_ref()]), ""));
+    if kind == "sink-input" || !v.stereo() {
+        return;
+    }
+    let words = |b: i32| match b { 0 => "Center".to_owned(), b if b < 0 => format!("L {}%", -b), b => format!("R {b}%") };
+    let (slide, scale) = slider_with(v.balance, -100, 100, words, move |b| {
+        state.set((state.get().0, b));
+        send();
+    });
+    scale.set_has_origin(false);
+    scale.add_mark(0.0, gtk::PositionType::Bottom, None);
+    let center = button("Center", move || scale.set_value(0.0));
+    b.append(&row("Balance", &beside(&[slide.upcast_ref(), center.upcast_ref()]), "How much comes from the left or right side."));
 }
 fn draw_sound(app: &Rc<App>, b: &gtk::Box, d: &Sound, r: &Refresh) {
     for (title, kind, list, now) in [("Output", "sink", &d.outputs, &d.output), ("Input", "source", &d.inputs, &d.input)] {
@@ -544,7 +580,12 @@ fn draw_autostart(app: &Rc<App>, b: &gtk::Box, d: &Vec<StartupApp>, _: &Refresh)
     }
 }
 fn draw_apps(app: &Rc<App>, b: &gtk::Box, d: &Vec<AppKind>, _: &Refresh) {
-    for k in d {
+    for (i, k) in d.iter().enumerate() {
+        match i {
+            0 => b.append(&heading("Main apps")),
+            4 => b.append(&heading("Files")),
+            _ => {}
+        }
         if k.apps.is_empty() {
             b.append(&row(k.kind, &value("No app installed", "hint"), ""));
             continue;
@@ -555,47 +596,58 @@ fn draw_apps(app: &Rc<App>, b: &gtk::Box, d: &Vec<AppKind>, _: &Refresh) {
             act(&a, None, "", "Saved", move || set_default_app(kind, &id));
         }), ""));
     }
+    b.append(&heading("Other file types"));
+    let result = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).build();
+    let field = entry("", "svg", 120, |_| {});
+    let (a, f, place) = (app.clone(), field.clone(), result.clone());
+    let look = Rc::new(move || {
+        let ending = f.text().to_string();
+        let (a, place) = (a.clone(), place.clone());
+        work(move || apps_for(&ending).map(|found| (ending, found)), move |found| {
+            clear(&place);
+            match found {
+                Ok((ending, (mime, now, apps))) => {
+                    let (a, m) = (a.clone(), mime.clone());
+                    let choose = menu(&apps, &now, move |id| {
+                        if !id.is_empty() {
+                            let (m, id) = (m.clone(), id.to_owned());
+                            act(&a, None, "", "Saved", move || set_app_for(&m, &id));
+                        }
+                    });
+                    place.append(&row(&format!("Open .{} files with", ending.trim().trim_start_matches(['*', '.'])), &choose, &mime));
+                }
+                Err(text) => place.append(&label(&text, "")),
+            }
+        });
+    });
+    let l = look.clone();
+    field.connect_activate(move |_| l());
+    let find = button("Find", move || look());
+    b.append(&row("File ending", &beside(&[field.upcast_ref(), find.upcast_ref()]), "Type an ending such as svg or blend, then choose its app."));
+    b.append(&result);
 }
-fn draw_people(app: &Rc<App>, b: &gtk::Box, d: &Vec<Person>, r: &Refresh) {
-    for p in d {
-        let mut facts = vec![];
-        if !p.full.is_empty() {
-            facts.push(p.name.as_str());
-        }
+
+fn draw_people(app: &Rc<App>, b: &gtk::Box, d: &Accounts, r: &Refresh) {
+    b.append(&heading("Accounts on this computer"));
+    let mut chosen = app.person.borrow().clone();
+    if !d.people.iter().any(|p| p.name == chosen) {
+        chosen = d.people.first().map(|p| p.name.clone()).unwrap_or_default();
+    }
+    for p in &d.people {
+        let mut facts = vec![if p.admin { "Administrator" } else { "Standard user" }];
         if p.me {
             facts.push("You");
+        } else if p.online {
+            facts.push("Logged in");
         }
-        if p.admin {
-            facts.push("Administrator");
-        }
-        let line = gtk::Box::builder().spacing(8).build();
-        let (a, r2, p2) = (app.clone(), r.clone(), p.clone());
-        line.append(&button("Name…", move || {
-            let (a2, r3, name, old) = (a.clone(), r2.clone(), p2.name.clone(), p2.full.clone());
-            ask(&a.ui.window, "Full name", &format!("Full name for {name}"), &p2.full, false, move |full| {
-                if full != old {
-                    act(&a2, Some(&r3), ASKING, "Saved", move || set_full_name(&name, full.trim()));
-                }
-            });
-        }));
-        let (a, name, me) = (app.clone(), p.name.clone(), p.me);
-        line.append(&button("Password…", move || begin(&a, change_password(&name, me))));
-        if p.me {
-            let a = app.clone();
-            line.append(&button("Picture…", move || choose_picture(&a)));
-        } else {
-            let (a, r2, name, admin) = (app.clone(), r.clone(), p.name.clone(), p.admin);
-            line.append(&button(if admin { "Remove admin" } else { "Make admin" }, move || {
-                let name = name.clone();
-                act(&a, Some(&r2), ASKING, "Applies when they log in again", move || set_admin(&name, !admin));
-            }));
-            let (a, r2, name) = (app.clone(), r.clone(), p.name.clone());
-            line.append(&button("Remove", move || {
-                let (a2, r3, n) = (a.clone(), r2.clone(), name.clone());
-                sure(&a.ui.window, &format!("Remove the account {name}? Its home folder is kept."), "Remove", move || act(&a2, Some(&r3), ASKING, "Removed", move || remove_person(&n)));
-            }));
-        }
-        b.append(&row(if p.full.is_empty() { &p.name } else { &p.full }, &line, &facts.join(", ")));
+        let (a, r2, name) = (app.clone(), r.clone(), p.name.clone());
+        let manage = button(if p.name == chosen { "Shown below" } else { "Manage" }, move || {
+            *a.person.borrow_mut() = name.clone();
+            r2();
+        });
+        manage.set_sensitive(p.name != chosen);
+        let title = if p.full.is_empty() || p.full == p.name { p.name.clone() } else { format!("{} ({})", p.full, p.name) };
+        b.append(&row(&title, &manage, &facts.join(", ")));
     }
     let a = app.clone();
     let add = button("Add a user…", move || {
@@ -604,8 +656,7 @@ fn draw_people(app: &Rc<App>, b: &gtk::Box, d: &Vec<Person>, r: &Refresh) {
             if name.is_empty() {
                 return;
             }
-            let a3 = a2.clone();
-            let title = format!("Should {name} be an administrator?");
+            let (a3, title) = (a2.clone(), format!("Should {name} be an administrator?"));
             dialog(&a2.ui.window, &title, "Administrators can install software and change system settings.", &["Cancel", "Administrator", "Standard user"], 2, move |i| {
                 if i > 0 {
                     begin(&a3, add_person(&name, i == 1));
@@ -615,16 +666,114 @@ fn draw_people(app: &Rc<App>, b: &gtk::Box, d: &Vec<Person>, r: &Refresh) {
     });
     let r2 = r.clone();
     b.append(&below(&[add.upcast_ref(), button("Refresh", move || r2()).upcast_ref()]));
+    if let Some(p) = d.people.iter().find(|p| p.name == chosen) {
+        draw_person(app, b, d, p, r);
+    }
 }
-fn choose_picture(app: &Rc<App>) {
+
+fn draw_person(app: &Rc<App>, b: &gtk::Box, d: &Accounts, p: &Person, r: &Refresh) {
+    b.append(&heading(&format!("Manage {}", p.name)));
+    // A button that runs one change of this account
+    let does = |text: &str, doing: &'static str, after: &'static str, job: fn(&str) -> Res<()>| {
+        let (a, r2, name) = (app.clone(), r.clone(), p.name.clone());
+        button(text, move || {
+            let name = name.clone();
+            act(&a, Some(&r2), doing, after, move || job(&name));
+        })
+    };
+    let (a, r2, p2) = (app.clone(), r.clone(), p.clone());
+    let rename = button("Change…", move || {
+        let (a2, r3, name, old) = (a.clone(), r2.clone(), p2.name.clone(), p2.full.clone());
+        ask(&a.ui.window, "Full name", &format!("Full name for {name}"), &p2.full, false, move |full| {
+            if full != old {
+                act(&a2, Some(&r3), ASKING, "Saved", move || set_full_name(&name, full.trim()));
+            }
+        });
+    });
+    b.append(&row("Full name", &rename, if p.full.is_empty() { "Not set" } else { &p.full }));
+    let (a, name, me) = (app.clone(), p.name.clone(), p.me);
+    b.append(&row("Picture", &button("Choose…", move || choose_picture(&a, &name, me)), "Shown on the login screen."));
+
+    let (a, name, me) = (app.clone(), p.name.clone(), p.me);
+    let password = button("Change…", move || begin(&a, change_password(&name, me)));
+    if p.me {
+        b.append(&row("Password", &password, "Opens a terminal that asks for it."));
+    } else {
+        let expire = does("Ask at next login", ASKING, "They will choose a new one at the next login", expire_password);
+        b.append(&row("Password", &beside(&[expire.upcast_ref(), password.upcast_ref()]), "Set a new one, or let them choose one when they log in."));
+    }
+
+    let (a, r2, name) = (app.clone(), r.clone(), p.name.clone());
+    let kinds = [("user", "Standard user"), ("admin", "Administrator")].map(|(a, b)| (a.to_owned(), b.to_owned()));
+    let kind = menu(&kinds, if p.admin { "admin" } else { "user" }, move |v| {
+        let (name, on) = (name.clone(), v == "admin");
+        act(&a, Some(&r2), ASKING, "Applies at the next login", move || set_admin(&name, on));
+    });
+    kind.set_sensitive(p.id != 0);
+    b.append(&row("Account type", &kind, "Administrators can install software and manage other accounts."));
+
+    let (a, r2, name) = (app.clone(), r.clone(), p.name.clone());
+    let shells: Vec<(String, String)> = d.shells.iter().map(|s| (s.clone(), s.rsplit('/').next().unwrap_or(s).to_owned())).collect();
+    // The same shell may be written as /bin/bash or /usr/bin/bash
+    let same_name = d.shells.iter().find(|s| s.rsplit('/').next() == p.shell.rsplit('/').next()).unwrap_or(&p.shell);
+    b.append(&row("Shell", &menu(&shells, same_name, move |v| {
+        let (name, v) = (name.clone(), v.to_owned());
+        act(&a, Some(&r2), ASKING, "Applies at the next login", move || set_shell(&name, &v));
+    }), "The program that runs in terminals. Install fish or zsh to see them here."));
+
     let a = app.clone();
-    choose_file(&app.ui.window, "Choose your picture", "Pictures", PICTURES, &pictures_folder(), move |path| {
-        act(&a, None, ASKING, "Your picture was changed", move || {
-            let data = std::fs::read(&path).map_err(|e| e.to_string())?;
-            std::fs::write(home().join(".face"), &data).map_err(|e| e.to_string())?;
+    let auto = button("Open SDDM Studio", move || begin(&a, start(&["sddm-studio"])));
+    b.append(&row("Automatic login", &auto, "Under Login. Skips the password when the computer starts."));
+    b.append(&row("Home folder", &value(&p.home, "hint"), &format!("User ID {}", p.id)));
+
+    if !d.groups.is_empty() {
+        b.append(&heading("Groups and permissions"));
+    }
+    for (group, about) in &d.groups {
+        let (a, r2, name, g) = (app.clone(), r.clone(), p.name.clone(), group.clone());
+        b.append(&row(group, &switch(p.groups.contains(group), move |on| {
+            let (name, g) = (name.clone(), g.clone());
+            act(&a, Some(&r2), ASKING, "Applies at the next login", move || set_group(&name, &g, on));
+        }), about));
+    }
+    if p.me {
+        return;
+    }
+
+    b.append(&heading("Access"));
+    if p.online {
+        let (a, r2, name) = (app.clone(), r.clone(), p.name.clone());
+        b.append(&row("Logged in now", &button("Sign out…", move || {
+            let (a2, r3, n) = (a.clone(), r2.clone(), name.clone());
+            sure(&a.ui.window, &format!("Sign {name} out? Their open programs close and unsaved work is lost."), "Sign out", move || act(&a2, Some(&r3), ASKING, "Signed out", move || sign_out(&n)));
+        }), ""));
+    }
+    let block = does("Block", ASKING, "The account can't log in any more", |n| set_blocked(n, true));
+    let allow = does("Allow", ASKING, "The account can log in again", |n| set_blocked(n, false));
+    b.append(&row("Logging in", &beside(&[block.upcast_ref(), allow.upcast_ref()]), "Blocking keeps the account and its files, but nobody can log in to it."));
+    let (a, r2, name) = (app.clone(), r.clone(), p.name.clone());
+    b.append(&row("Remove this account", &button("Remove…", move || {
+        let (a2, r3, n) = (a.clone(), r2.clone(), name.clone());
+        dialog(&a.ui.window, &format!("Remove the account {name}?"), &format!("Deleting the files erases everything in the home folder of {name}. This can't be undone."),
+            &["Cancel", "Remove and delete files", "Remove, keep files"], 2, move |i| {
+                if i > 0 {
+                    act(&a2, Some(&r3), ASKING, "The account was removed", move || remove_person(&n, i == 1));
+                }
+            });
+    }), ""));
+}
+fn choose_picture(app: &Rc<App>, name: &str, me: bool) {
+    let (a, name) = (app.clone(), name.to_owned());
+    choose_file(&app.ui.window, "Choose a picture", "Pictures", PICTURES, &pictures_folder(), move |path| {
+        act(&a, None, ASKING, "The picture was changed", move || {
+            if me {
+                std::fs::copy(&path, home().join(".face")).map_err(|e| e.to_string())?;
+            }
             // The login screen can't read home folders, so it gets a copy.
             if crate::sddm::helper_installed() {
-                crate::sddm::call_helper(&[crate::sddm::face_request(&my_name(), &path)?])?;
+                crate::sddm::call_helper(&[crate::sddm::face_request(&name, &path)?])?;
+            } else if !me {
+                return Err("This needs SDDM Studio, which isn't installed.".into());
             }
             Ok(())
         });
@@ -795,6 +944,26 @@ fn login(app: &Rc<App>, b: &gtk::Box) {
     }
 }
 fn draw_about(app: &Rc<App>, b: &gtk::Box, d: &About, r: &Refresh) {
+    let head = gtk::Box::builder().spacing(20).build();
+    head.add_css_class("card");
+    let icons = gtk::IconTheme::for_display(&gtk::prelude::WidgetExt::display(b));
+    let known = d.logos.iter().find(|l| icons.has_icon(l));
+    head.append(&gtk::Image::builder().icon_name(known.map(String::as_str).unwrap_or("computer-symbolic")).pixel_size(72).margin_top(12).margin_bottom(12).build());
+    let words = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).valign(gtk::Align::Center).hexpand(true).build();
+    words.append(&label(&d.distro, "name"));
+    if !d.tagline.is_empty() {
+        words.append(&label(&d.tagline, "hint"));
+    }
+    let links = gtk::Box::builder().spacing(4).margin_top(4).build();
+    for (title, address) in &d.links {
+        let (a, address) = (app.clone(), address.clone());
+        let link = flat(title, move || begin(&a, start(&["xdg-open", &address])));
+        links.append(&link);
+    }
+    words.append(&links);
+    head.append(&words);
+    b.append(&head);
+
     let (a, r2, host) = (app.clone(), r.clone(), d.host.clone());
     let change = button("Change…", move || {
         let (a2, r3, old) = (a.clone(), r2.clone(), host.clone());
@@ -804,13 +973,17 @@ fn draw_about(app: &Rc<App>, b: &gtk::Box, d: &About, r: &Refresh) {
             }
         });
     });
-    b.append(&row("Computer name", &beside(&[value(&d.host, "").upcast_ref(), change.upcast_ref()]), ""));
-    for (name, text) in &d.rows {
-        b.append(&row(name, &value(text, ""), ""));
+    b.append(&row("Computer name", &beside(&[value(&d.host, "").upcast_ref(), change.upcast_ref()]), "How this computer appears on the network."));
+    let mut all = String::new();
+    for (title, rows) in &d.sections {
+        b.append(&heading(title));
+        for (name, text) in rows {
+            b.append(&row(name, &value(text, ""), ""));
+            all += &format!("{name}: {}\n", text.replace('\n', ", "));
+        }
     }
-    let all: String = d.rows.iter().map(|(k, v)| format!("{k}: {v}\n")).collect();
     let a = app.clone();
-    b.append(&below(&[button("Copy", move || {
+    b.append(&below(&[button("Copy all of this", move || {
         a.ui.window.clipboard().set_text(&all);
         a.ui.status.set_text("Copied");
     }).upcast_ref()]));

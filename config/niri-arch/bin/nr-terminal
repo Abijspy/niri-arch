@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Open the terminal chosen under Default apps in Desktop Studio, or kitty.
+set -uo pipefail
+list="${XDG_CONFIG_HOME:-$HOME/.config}/xdg-terminals.list"
+app="$(grep -m1 '\.desktop$' "$list" 2>/dev/null | tr -d '[:space:]')"
+if [[ -n "$app" && "$app" != kitty.desktop ]]; then
+    gtk-launch "${app%.desktop}" 2>/dev/null && exit 0
+fi
+exec kitty

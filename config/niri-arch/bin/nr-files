@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Open the home folder in the default file manager, or Nautilus.
+set -uo pipefail
+app="$(xdg-mime query default inode/directory 2>/dev/null)"
+if [[ -n "$app" && "$app" != org.gnome.Nautilus.desktop ]]; then
+    gtk-launch "${app%.desktop}" "$HOME" 2>/dev/null && exit 0
+fi
+exec nautilus --new-window

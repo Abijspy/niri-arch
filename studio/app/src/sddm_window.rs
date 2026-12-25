@@ -14,7 +14,17 @@ use std::process::Command;
 use std::rc::Rc;
 
 pub const APP_ID: &str = "io.github.abijspy.SddmStudio";
-const GROUPS: Groups = &[("", &["Theme", "Appearance", "Login", "Users", "Display", "Advanced"])];
+const fn one(name: &'static str, icon: &'static str, pages: &'static [&'static str]) -> Group {
+    Group { name, icon, pages }
+}
+const GROUPS: Groups = &[
+    one("Theme", "applications-graphics-symbolic", &["Theme"]),
+    one("Appearance", "preferences-system-symbolic", &["Appearance"]),
+    one("Login", "system-log-out-symbolic", &["Login"]),
+    one("Users", "avatar-default-symbolic", &["Users"]),
+    one("Display", "video-display-symbolic", &["Display"]),
+    one("Advanced", "emblem-system-symbolic", &["Advanced"]),
+];
 
 /// Everything that can be edited
 #[derive(Clone, PartialEq, Default)]
@@ -92,11 +102,9 @@ impl App {
         me.ui.preview.set_tooltip_text(Some("Open the login screen in a window, with unsaved changes. Close the window to end it."));
         me.read();
         let a = me.clone();
-        me.ui.nav.connect_row_selected(move |_, row| {
-            if let Some(row) = row {
-                *a.page.borrow_mut() = row.widget_name().into();
-                a.draw(0.0);
-            }
+        me.ui.nav.on_page(move |page| {
+            *a.page.borrow_mut() = page.to_owned();
+            a.draw(0.0);
         });
         let a = me.clone();
         me.ui.save.connect_clicked(move |_| a.save());
