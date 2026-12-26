@@ -26,7 +26,7 @@
     "group/tools": {
         "orientation": "inherit",
         "drawer": { "transition-duration": 250, "transition-left-to-right": false },
-        "modules": ["custom/tools", "custom/clipboard", "custom/wallpaper", "custom/style", "custom/mode", "custom/night", "power-profiles-daemon", "custom/keys", "custom/settings"]
+        "modules": ["custom/tools", "custom/clipboard", "custom/emoji", "custom/calc", "custom/game", "custom/wallpaper", "custom/style", "custom/mode", "custom/night", "power-profiles-daemon", "custom/keys", "custom/settings"]
     },
     // Filled by Desktop Studio > Bar modules > Pinned apps
     "group/links": { "orientation": "inherit", "modules": [] },
@@ -36,6 +36,23 @@
         "format": "\uf0ea",
         "tooltip-format": "Clipboard history",
         "on-click": "~/.config/niri-arch/bin/nr-clip"
+    },
+    "custom/emoji": {
+        "format": "\uf118",
+        "tooltip-format": "Emoji",
+        "on-click": "~/.config/niri-arch/bin/nr-emoji"
+    },
+    "custom/calc": {
+        "format": "\uf1ec",
+        "tooltip-format": "Calculator",
+        "on-click": "~/.local/bin/desktop-panel --page Calculator"
+    },
+    "custom/game": {
+        "exec": "~/.config/niri-arch/bin/nr-game status",
+        "return-type": "json",
+        "interval": "once",
+        "signal": 11,
+        "on-click": "~/.config/niri-arch/bin/nr-game toggle"
     },
     "custom/wallpaper": {
         "format": "\uf03e",

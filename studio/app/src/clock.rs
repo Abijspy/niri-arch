@@ -54,6 +54,8 @@ pub struct Store {
     /// (when, label)
     pub snoozed: Vec<(i64, String)>,
     pub place: Option<Place>,
+    /// Past sums and their results, the newest first
+    pub sums: Vec<(String, String)>,
 }
 fn file() -> PathBuf {
     root().join("clock.json")

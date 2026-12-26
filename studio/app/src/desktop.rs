@@ -19,8 +19,9 @@ const fn group(name: &'static str, icon: &'static str, pages: &'static [&'static
 const GROUPS: Groups = &[
     group("Connections", "network-wireless-symbolic", &["Network", "Bluetooth"]),
     group("Screen and sound", "video-display-symbolic", &["Displays", "Sound", "Screenshots"]),
-    group("Input", "input-keyboard-symbolic", &["Keyboard", "Mouse and touchpad", "Shortcuts"]),
-    group("Look", "applications-graphics-symbolic", &["Colors", "Fonts and icons", "Windows", "Effects"]),
+    group("Input", "input-keyboard-symbolic", &["Keyboard", "Mouse and touchpad", "Other pointers", "Shortcuts"]),
+    group("Look", "applications-graphics-symbolic", &["Colors", "Fonts and icons", "Effects"]),
+    group("Windows", "window-new-symbolic", &["Windows", "Workspaces", "Overview", "Window rules"]),
     group("Bar and menus", "view-more-symbolic", &["Waybar", "Bar modules", "Dock", "Clock and weather", "Rofi", "Notifications"]),
     group("Apps", "view-app-grid-symbolic", &["Default apps", "Startup", "Terminal"]),
     group("Accounts", "avatar-default-symbolic", &["Users", "Login screen", "Privacy"]),
@@ -305,6 +306,7 @@ impl App {
         match s.kind {
             Kind::Bool => switch(now == "true", move |on| set(if on { "true" } else { "false" })).upcast(),
             Kind::Int(low, high) => spin(now.parse().unwrap_or(low), low, high, move |n| set(&n.to_string())).upcast(),
+            Kind::Text if s.key.ends_with("_color") || s.key == "ring_idle" => self.color_or_theme(&now, set).upcast(),
             Kind::Text => entry(&now, "", 300, set).upcast(),
             Kind::Font => font(&now, false, set).upcast(),
             Kind::Cursor => menu(&same(settings::cursor_themes()), &now, set).upcast(),
@@ -335,6 +337,12 @@ impl App {
             });
             column.append(&row_with(s.label, &self.control(s), Extra { hint: s.help, end, ..Default::default() }));
         }
+        match name {
+            "Workspaces" => self.spaces(&column),
+            "Window rules" => self.rules(&column),
+            "Startup" => self.variables(&column),
+            _ => {}
+        }
         if name == "Dock" {
             self.pinned(&column, true);
         }
@@ -342,6 +350,147 @@ impl App {
             self.startup(&column);
         }
         area
+    }
+    /// A color, or none for the theme's own
+    fn color_or_theme(self: &Rc<Self>, now: &str, set: impl Fn(&str) + 'static) -> gtk::Box {
+        let set = Rc::new(set);
+        if now.is_empty() {
+            let (me, s) = (self.clone(), set);
+            let start = settings::active_palette().get("accent").cloned().unwrap_or("#cba6f7".into());
+            return beside(&[label("From the theme", "hint").upcast_ref(), button("Choose", move || {
+                s(&start);
+                me.redraw_soon();
+            }).upcast_ref()]);
+        }
+        beside(&[color(now, move |c| set(&c.to_lowercase())).upcast_ref()])
+    }
+    fn monitor_names(&self) -> Vec<(String, String)> {
+        let mut all = vec![(String::new(), "Any monitor".to_owned())];
+        all.extend(settings::monitors().into_iter().map(|m| (m.name.clone(), format!("{} {}", m.name, m.title))));
+        all
+    }
+    fn spaces(self: &Rc<Self>, column: &gtk::Box) {
+        column.append(&heading("Named workspaces"));
+        column.append(&label("They are always there, also when empty, and window rules can send apps to them.", "hint"));
+        let mut monitors = self.monitor_names();
+        for (i, space) in self.data.borrow().spaces.iter().enumerate() {
+            if !monitors.iter().any(|m| m.0 == space.monitor) {
+                monitors.push((space.monitor.clone(), space.monitor.clone()));
+            }
+            let (a, b, c) = (self.clone(), self.clone(), self.clone());
+            let name = entry(&space.name, "Name, such as chat", 200, move |t| a.change(|d| d.spaces[i].name = t.into()));
+            let on = menu(&monitors, &space.monitor, move |v| b.change(|d| d.spaces[i].monitor = v.into()));
+            let remove: Box<dyn Fn()> = Box::new(move || {
+                c.change(|d| drop(d.spaces.remove(i)));
+                c.redraw_soon();
+            });
+            column.append(&row_with(&format!("Workspace {}", i + 1), &beside(&[name.upcast_ref(), on.upcast_ref()]), Extra { end: Some(("Remove", remove)), ..Default::default() }));
+        }
+        let me = self.clone();
+        column.append(&below(&[button("Add workspace", move || {
+            me.change(|d| d.spaces.push(Default::default()));
+            me.redraw_soon();
+        }).upcast_ref()]));
+    }
+    fn variables(self: &Rc<Self>, column: &gtk::Box) {
+        column.append(&heading("Environment variables"));
+        column.append(&label("For apps started from the desktop, after a new login. An empty value removes the variable.", "hint"));
+        for (i, (name, value)) in self.data.borrow().env.iter().enumerate() {
+            let (a, b, c) = (self.clone(), self.clone(), self.clone());
+            let k = entry(name, "NAME", 200, move |t| a.change(|d| d.env[i].0 = t.into()));
+            let v = entry(value, "Value", 260, move |t| b.change(|d| d.env[i].1 = t.into()));
+            let remove: Box<dyn Fn()> = Box::new(move || {
+                c.change(|d| drop(d.env.remove(i)));
+                c.redraw_soon();
+            });
+            column.append(&row_with(&(i + 1).to_string(), &beside(&[k.upcast_ref(), v.upcast_ref()]), Extra { end: Some(("Remove", remove)), ..Default::default() }));
+        }
+        let me = self.clone();
+        column.append(&below(&[button("Add variable", move || {
+            me.change(|d| d.env.push(Default::default()));
+            me.redraw_soon();
+        }).upcast_ref()]));
+    }
+    fn rules(self: &Rc<Self>, column: &gtk::Box) {
+        use crate::compositor::{Rule, HIDE, OPEN, PLACES, YES_NO};
+        let pairs = |list: &[(&str, &str)]| list.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        let open: Vec<(String, String)> = settings::open_windows();
+        let monitors = self.monitor_names();
+        let rules = self.data.borrow().rules.clone();
+        if rules.is_empty() {
+            column.append(&label("No rules yet. Add one to open an app floating, on a certain workspace, see-through, or hidden from screen sharing.", ""));
+        }
+        for (i, r) in rules.iter().enumerate() {
+            let name = open.iter().find(|w| w.0 == r.app).map(|w| w.1.clone()).unwrap_or(if r.app.is_empty() { r.title.clone() } else { r.app.clone() });
+            let name = if name.is_empty() { format!("Rule {}", i + 1) } else { name };
+            let count = [&r.open, &r.focus, &r.place, &r.workspace, &r.monitor, &r.width, &r.height, &r.min_width, &r.max_width, &r.min_height, &r.max_height, &r.opacity, &r.radius, &r.scroll, &r.blur, &r.shadow, &r.outline, &r.tabs, &r.vrr, &r.hide].iter().filter(|t| !t.is_empty()).count();
+            let inside = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).margin_top(8).build();
+            let part = gtk::Expander::builder().label(match count { 0 => format!("{name}: nothing yet"), 1 => format!("{name}: 1 change"), n => format!("{name}: {n} changes") }).child(&inside).expanded(i + 1 == rules.len() && count == 0 || *self.held.borrow() == format!("rule{i}")).build();
+            let me = self.clone();
+            part.connect_expanded_notify(move |p| if p.is_expanded() { *me.held.borrow_mut() = format!("rule{i}") });
+            let text = |title: &str, now: &str, hint: &str, help: &str, set: fn(&mut Rule, String)| {
+                let me = self.clone();
+                inside.append(&row(title, &entry(now, hint, 230, move |t| me.change(|d| set(&mut d.rules[i], t.to_owned()))), help));
+            };
+            let pick = |title: &str, now: &str, list: Vec<(String, String)>, help: &str, set: fn(&mut Rule, String)| {
+                let me = self.clone();
+                inside.append(&row(title, &menu(&list, now, move |v| me.change(|d| set(&mut d.rules[i], v.to_owned()))), help));
+            };
+            let me = self.clone();
+            let id = entry(&r.app, "App ID", 230, move |t| me.change(|d| d.rules[i].app = t.into()));
+            let mut windows = open.clone();
+            windows.insert(0, (String::new(), "Open windows…".into()));
+            let me = self.clone();
+            let choose = menu(&windows, "", move |v| if !v.is_empty() {
+                me.change(|d| d.rules[i].app = v.into());
+                *me.held.borrow_mut() = format!("rule{i}");
+                me.redraw_soon();
+            });
+            inside.append(&row("App", &beside(&[id.upcast_ref(), choose.upcast_ref()]), "Leave it empty to go by the title only."));
+            text("Title contains", &r.title, "Any title", "", |r, t| r.title = t);
+            pick("Open it", &r.open, pairs(OPEN), "", |r, t| r.open = t);
+            pick("Position when floating", &r.place, pairs(PLACES), "", |r, t| r.place = t);
+            let mut spaces: Vec<(String, String)> = self.data.borrow().spaces.iter().filter(|s| !s.name.trim().is_empty()).map(|s| (s.name.clone(), s.name.clone())).collect();
+            if !r.workspace.is_empty() && !spaces.iter().any(|s| s.0 == r.workspace) {
+                spaces.push((r.workspace.clone(), format!("{} (missing)", r.workspace)));
+            }
+            spaces.insert(0, (String::new(), "As usual".into()));
+            pick("On the workspace", &r.workspace, spaces, "Named ones only. Make them under Workspaces.", |r, t| r.workspace = t);
+            let mut on = monitors.clone();
+            if !on.iter().any(|m| m.0 == r.monitor) {
+                on.push((r.monitor.clone(), r.monitor.clone()));
+            }
+            pick("On the monitor", &r.monitor, on, "", |r, t| r.monitor = t);
+            pick("Give it the focus", &r.focus, pairs(YES_NO), "", |r, t| r.focus = t);
+            text("Width (%)", &r.width, "As usual", "", |r, t| r.width = t);
+            text("Height (%)", &r.height, "As usual", "", |r, t| r.height = t);
+            text("Smallest width", &r.min_width, "Pixels", "", |r, t| r.min_width = t);
+            text("Largest width", &r.max_width, "Pixels", "", |r, t| r.max_width = t);
+            text("Smallest height", &r.min_height, "Pixels", "", |r, t| r.min_height = t);
+            text("Largest height", &r.max_height, "Pixels", "", |r, t| r.max_height = t);
+            text("Opacity (%)", &r.opacity, "As usual", "", |r, t| r.opacity = t);
+            text("Corner radius", &r.radius, "As usual", "", |r, t| r.radius = t);
+            pick("Blur behind it", &r.blur, pairs(YES_NO), "Only shows if the window is see-through.", |r, t| r.blur = t);
+            pick("Shadow", &r.shadow, pairs(YES_NO), "", |r, t| r.shadow = t);
+            pick("Focus outline", &r.outline, pairs(YES_NO), "", |r, t| r.outline = t);
+            pick("Start with tabs", &r.tabs, pairs(YES_NO), "", |r, t| r.tabs = t);
+            text("Scroll speed (%)", &r.scroll, "As usual", "", |r, t| r.scroll = t);
+            pick("Variable refresh rate", &r.vrr, pairs(YES_NO), "If the monitor allows it on demand.", |r, t| r.vrr = t);
+            pick("Hide it", &r.hide, pairs(HIDE), "Others then see a black window.", |r, t| r.hide = t);
+            let me = self.clone();
+            inside.append(&below(&[button("Remove this rule", move || {
+                me.change(|d| drop(d.rules.remove(i)));
+                me.held.borrow_mut().clear();
+                me.redraw_soon();
+            }).upcast_ref()]));
+            column.append(&part);
+        }
+        let me = self.clone();
+        column.append(&below(&[button("Add rule", move || {
+            me.change(|d| d.rules.push(Default::default()));
+            me.held.borrow_mut().clear();
+            me.redraw_soon();
+        }).upcast_ref()]));
     }
     fn startup(self: &Rc<Self>, column: &gtk::Box) {
         column.append(&heading("Start with the desktop"));
@@ -510,6 +659,7 @@ impl App {
         if all.is_empty() {
             column.append(&label("Monitors show here while you're logged in to niri.", ""));
         }
+        let count = all.len();
         for m in all {
             let mine = self.data.borrow().outputs.get(&m.name).cloned().unwrap_or_default();
             column.append(&heading(&format!("{}  {}", m.name, m.title)));
@@ -517,10 +667,13 @@ impl App {
             let (me, n) = (self.clone(), m.name.clone());
             column.append(&row("Resolution and refresh rate", &menu(&auto(same(m.modes.clone())), &mine.mode, move |v| me.screen(&n, |s| s.mode = v.into())), ""));
             let (me, n) = (self.clone(), m.name.clone());
-            let scales = auto(same(["1", "1.25", "1.5", "1.75", "2", "2.5", "3"]));
+            let mut scales = auto(same(["1", "1.1", "1.15", "1.2", "1.25", "1.333", "1.4", "1.5", "1.6", "1.75", "2", "2.25", "2.5", "3", "4"]));
+            if !scales.iter().any(|x| x.0 == mine.scale) {
+                scales.push((mine.scale.clone(), mine.scale.clone()));
+            }
             column.append(&row("Scale", &menu(&scales, &mine.scale, move |v| me.screen(&n, |s| s.scale = v.into())), "Larger numbers make everything bigger."));
             let (me, n) = (self.clone(), m.name.clone());
-            let turns: Vec<(String, String)> = [("", "Normal"), ("90", "90°"), ("180", "180°"), ("270", "270°"), ("flipped", "Mirrored")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+            let turns: Vec<(String, String)> = [("", "Normal"), ("90", "90°"), ("180", "180°"), ("270", "270°"), ("flipped", "Mirrored"), ("flipped-90", "Mirrored, 90°"), ("flipped-180", "Mirrored, 180°"), ("flipped-270", "Mirrored, 270°")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
             column.append(&row("Rotation", &menu(&turns, &mine.transform, move |v| me.screen(&n, |s| s.transform = v.into())), ""));
             let (me, n) = (self.clone(), m.name.clone());
             let text = mine.position.map(|(x, y)| format!("{x}, {y}")).unwrap_or_default();
@@ -537,6 +690,14 @@ impl App {
             if m.vrr {
                 let (me, n) = (self.clone(), m.name.clone());
                 column.append(&row("Variable refresh rate", &switch(mine.vrr, move |on| me.screen(&n, |s| s.vrr = on)), "Turns on for windows that ask for it through a window rule."));
+                let (me, n) = (self.clone(), m.name.clone());
+                column.append(&row("Keep it on for everything", &switch(mine.vrr_always, move |on| me.screen(&n, |s| s.vrr_always = on)), "Some monitors flicker with this."));
+            }
+            let (me, n) = (self.clone(), m.name.clone());
+            column.append(&row("Focus it after login", &switch(mine.focus, move |on| me.screen(&n, |s| s.focus = on)), ""));
+            if count > 1 {
+                let (me, n) = (self.clone(), m.name.clone());
+                column.append(&row("Turn this monitor off", &switch(mine.off, move |on| me.screen(&n, |s| s.off = on)), "Goes back by itself after 15 seconds unless you keep it."));
             }
         }
     }
@@ -562,7 +723,14 @@ impl App {
             me.change(|d| d.binds.push(Default::default()));
             me.redraw_soon();
         });
-        column.append(&below(&[add.upcast_ref()]));
+        let mut actions = settings::niri_actions();
+        actions.insert(0, (String::new(), "Add an action of niri…".into()));
+        let me = self.clone();
+        let action = menu(&actions, "", move |a| if !a.is_empty() {
+            me.change(|d| d.binds.push((String::new(), format!("niri msg action {a}"))));
+            me.redraw_soon();
+        });
+        column.append(&below(&[add.upcast_ref(), action.upcast_ref()]));
 
         column.append(&heading("Built-in shortcuts"));
         let search = gtk::SearchEntry::builder().placeholder_text("Search shortcuts").build();
@@ -809,6 +977,9 @@ impl App {
         }
         let mut data = self.data.borrow().clone();
         data.startup.retain(|c| !c.trim().is_empty());
+        data.rules.retain(|r| *r != Default::default());
+        data.spaces.retain(|s| !s.name.trim().is_empty());
+        data.env.retain(|e| !e.0.trim().is_empty());
         data.binds.retain(|b| !(b.0.trim().is_empty() && b.1.trim().is_empty()));
         let screens = data.outputs != self.saved.borrow().outputs;
         self.ui.save.set_sensitive(false);
@@ -1003,7 +1174,7 @@ mod tests {
         let mut all: Vec<_> = pages().collect();
         all.sort();
         all.dedup();
-        assert_eq!((all.len(), pages().count()), (32, 32));
+        assert_eq!((all.len(), pages().count()), (36, 36));
         // Two settings with one name would be confusing in search results
         let mut names: Vec<_> = SCHEMA.iter().map(|s| (s.page, s.label)).collect();
         names.sort();

@@ -1,6 +1,8 @@
 spawn-at-startup "~/.config/niri-arch/bin/nr-wallpaper" "restore"
 spawn-at-startup "waybar"
 spawn-at-startup "mako"
+// Game mode never outlives a login
+spawn-at-startup "~/.config/niri-arch/bin/nr-game" "reset"
 spawn-at-startup "swayidle" "-w"
 // The password popup for administrator tasks, GNOME's or KDE's
 spawn-at-startup "~/.config/niri-arch/bin/nr-polkit"

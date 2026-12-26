@@ -1,4 +1,5 @@
 //! The popup of the bar: calendar, clocks, timer, alarms, weather and status.
+use crate::calc;
 use crate::calendar::{self, date_of, day_of, month_length, on_day, parse_date, parse_time, week_number, weekday, write_date, write_time, Day, Event, Every, Rule};
 use crate::clock::{self, day_names, length, seconds, Alarm, Store, Timer};
 use crate::settings::{self, Data};
@@ -13,7 +14,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 pub const APP_ID: &str = "io.github.abijspy.DesktopPanel";
-const PAGES: [&str; 6] = ["Calendar", "Clocks", "Timer", "Alarms", "Weather", "Status"];
+const PAGES: [&str; 7] = ["Calendar", "Clocks", "Timer", "Alarms", "Weather", "Status", "Calculator"];
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const CSS: &str = r#"
@@ -32,6 +33,9 @@ button.day.chosen { background: @accent; color: @base; }
 button.day.chosen .dot { color: @base; }
 button.pick { padding: 4px 8px; }
 button.pick:checked { background: @accent; border-color: @accent; color: @base; }
+entry.sum { font-size: 22px; padding: 10px 14px; }
+button.key { padding: 9px 0; font-size: 15px; }
+button.key.sign { color: @accent; }
 button.event { background: @mantle; border-color: @mantle; border-radius: 12px; padding: 8px 12px; font-weight: 500; }
 "#;
 
@@ -80,7 +84,7 @@ fn long_date(day: Day) -> String {
 
 impl Panel {
     fn new(app: &gtk::Application) -> P {
-        let window = Win::builder().application(app).title("Calendar and status").default_width(460).default_height(680).resizable(false).build();
+        let window = Win::builder().application(app).title("Calendar and status").default_width(545).default_height(680).resizable(false).build();
         window.set_decorated(false);
         window.add_css_class("root");
         let tabs = gtk::Box::builder().spacing(0).build();
@@ -174,6 +178,7 @@ impl Panel {
             "Alarms" => self.alarms(b),
             "Weather" => self.weather(b),
             "Status" => self.status(b),
+            "Calculator" => self.calculator(b),
             _ => self.calendar(b),
         }
     }
@@ -736,6 +741,119 @@ impl Panel {
         b.append(&beside(&[source.upcast_ref(), flat("Change city", move || me.choose_city(me.fresh())).upcast_ref()]));
     }
 
+    // ---------- calculator ----------
+    fn calculator(self: &Rc<Self>, b: &gtk::Box) {
+        let sums = clock::load().sums;
+        let ans = sums.first().and_then(|s| calc::work_out(&s.1, 0.0).ok()).unwrap_or(0.0);
+        let field = entry("", "2 + 3 × 4", 300, |_| {});
+        field.set_hexpand(true);
+        field.add_css_class("sum");
+        let result = label("", "mid");
+        result.set_xalign(1.0);
+        result.set_selectable(true);
+        result.set_can_focus(false);
+        result.set_height_request(30);
+        let r = result.clone();
+        field.connect_changed(move |f| {
+            let text = f.text();
+            // No complaints while someone is still typing
+            r.set_text(&if text.trim().is_empty() { String::new() } else { calc::work_out(&text, ans).map(|n| format!("= {}", calc::show(n))).unwrap_or_default() });
+        });
+        b.append(&field);
+        b.append(&result);
+        let equals = {
+            let (me, field, result) = (self.clone(), field.clone(), result.clone());
+            Rc::new(move || {
+                let text = field.text().trim().to_owned();
+                match calc::work_out(&text, ans) {
+                    Err(text) => result.set_text(&text),
+                    Ok(n) => {
+                        let n = calc::show(n);
+                        if text != n {
+                            let (text, n) = (text, n.clone());
+                            let _ = clock::update(|s| {
+                                s.sums.insert(0, (text, n));
+                                s.sums.truncate(20);
+                            });
+                        }
+                        me.draw();
+                        me.put_sum(&n);
+                    }
+                }
+            })
+        };
+        let e = equals.clone();
+        field.connect_activate(move |_| e());
+        let keys = gtk::Grid::builder().row_spacing(6).column_spacing(6).column_homogeneous(true).margin_top(6).build();
+        let rows = [["7", "8", "9", "÷", "("], ["4", "5", "6", "×", ")"], ["1", "2", "3", "−", "^"], ["0", ".", "%", "+", "√"], ["C", "⌫", "ans", "Copy", "="]];
+        for (y, row) in rows.iter().enumerate() {
+            for (x, key) in row.iter().enumerate() {
+                let (f, r, e, key) = (field.clone(), result.clone(), equals.clone(), *key);
+                let one = button(key, move || {
+                    let mut at = f.position();
+                    match key {
+                        "C" => f.set_text(""),
+                        "⌫" => {
+                            f.delete_text((at - 1).max(0), at);
+                        }
+                        "=" => return e(),
+                        "Copy" => {
+                            let text = r.text();
+                            f.clipboard().set_text(text.strip_prefix("= ").unwrap_or(&f.text()));
+                            return;
+                        }
+                        key => {
+                            f.insert_text(key, &mut at);
+                            f.set_position(at);
+                        }
+                    }
+                    f.grab_focus_without_selecting();
+                });
+                one.add_css_class("key");
+                one.set_focus_on_click(false);
+                if key == "=" {
+                    one.add_css_class("primary");
+                } else if !key.chars().all(|c| c.is_ascii_digit() || c == '.') {
+                    one.add_css_class("sign");
+                }
+                let said = match key { "C" => "Clear", "⌫" => "Delete", "√" => "Square root", "ans" => "Last result", k => k };
+                one.update_property(&[gtk::accessible::Property::Label(said)]);
+                keys.attach(&one, x as i32, y as i32, 1, 1);
+            }
+        }
+        b.append(&keys);
+        b.append(&label("Also: sin, cos, tan (in degrees), ln, log, abs, round, pi, e and 5!", "hint"));
+        if !sums.is_empty() {
+            let me = self.clone();
+            let name = heading("Before");
+            name.add_css_class("flush");
+            name.set_hexpand(true);
+            b.append(&beside(&[name.upcast_ref(), flat("Clear", move || me.edit(|s| s.sums.clear())).upcast_ref()]));
+        }
+        for (sum, result) in sums {
+            let words = gtk::Box::builder().spacing(10).build();
+            let l = label(&sum, "hint");
+            l.set_hexpand(true);
+            words.append(&l);
+            words.append(&gtk::Label::new(Some(&result)));
+            let me = self.clone();
+            let one = gtk::Button::builder().child(&words).tooltip_text("Use this result").build();
+            one.add_css_class("event");
+            one.connect_clicked(move |_| me.put_sum(&result));
+            b.append(&one);
+        }
+        field.grab_focus();
+    }
+    /// Put text into the calculator's field, ready to go on.
+    fn put_sum(&self, text: &str) {
+        if let Some(field) = self.column.first_child().and_downcast::<gtk::Entry>() {
+            let text = text.replace("×10^", "*10^");
+            field.set_text(&text);
+            field.grab_focus_without_selecting();
+            field.set_position(-1);
+        }
+    }
+
     // ---------- status ----------
     fn status(self: &Rc<Self>, b: &gtk::Box) {
         b.append(&label("Loading…", "hint"));
@@ -852,6 +970,8 @@ impl Panel {
                 if result.is_err() { me.after(result) }
             });
         }), ""));
+        let me = self.clone();
+        b.append(&row("Game mode", &switch(s.game, move |_| me.act(|| system::done(system::run(&[root().join("bin/nr-game").as_os_str(), "toggle".as_ref()])))), "No effects, notifications or screen lock."));
         if let Some(on) = s.silent {
             let me = self.clone();
             b.append(&row("Do not disturb", &switch(on, move |_| me.act(|| system::done(system::run(&[root().join("bin/nr-dnd").as_os_str(), "toggle".as_ref()])))), ""));
@@ -874,6 +994,7 @@ struct State {
     network: Option<Net>,
     bluetooth: Option<(bool, String)>,
     silent: Option<bool>,
+    game: bool,
 }
 impl State {
     fn read() -> State {
@@ -905,6 +1026,7 @@ impl State {
                 network: network.join().ok().flatten(),
                 bluetooth: bluetooth.join().ok().flatten(),
                 silent,
+                game: system::state_dir().join("niri-arch/game").is_file(),
             }
         })
     }

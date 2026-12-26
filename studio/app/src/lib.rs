@@ -1,6 +1,8 @@
 //! Shared code of Desktop Studio, its bar popup and SDDM Studio.
+pub mod calc;
 pub mod calendar;
 pub mod clock;
+pub mod compositor;
 pub mod desktop;
 pub mod live;
 pub mod panel;

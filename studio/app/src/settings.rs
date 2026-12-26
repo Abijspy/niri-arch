@@ -4,6 +4,7 @@
 //! small override files next to the shipped configs, which it never edits:
 //!   niri/studio.kdl  waybar/studio.jsonc  waybar/studio.css  rofi/studio.rasi
 //!   swayidle/config  niri-arch/studio.env  kitty/studio.conf
+use crate::compositor;
 use crate::system::{self, config_dir, quiet, root, run, start, state_dir, uid};
 use crate::Res;
 use regex_lite::Regex;
@@ -44,40 +45,157 @@ pub static SCHEMA: &[Setting] = &[
     s("Windows", "Layout", "column_width", Choice(&["one third", "half", "two thirds", "full"]), "half", "Width of new windows", ""),
     s("Windows", "Layout", "center", Choice(&["never", "when it doesn't fit", "always"]), "when it doesn't fit", "Center the focused column", ""),
     s("Windows", "Layout", "center_single", Bool, "true", "Center a window that is alone", ""),
+    s("Windows", "Layout", "preset_widths", Text, "33.333, 50, 66.667, 100", "Widths to cycle through (%)", "Mod+R goes through them."),
+    s("Windows", "Layout", "preset_heights", Text, "33.333, 50, 66.667", "Heights to cycle through (%)", "Mod+Ctrl+Shift+R goes through them."),
+    s("Windows", "Layout", "new_tabbed", Bool, "false", "Start new columns with tabs", "Mod+W switches a column."),
+    s("Windows", "Layout", "insert_hint", Bool, "true", "Show where a dragged window will land", ""),
+    s("Windows", "Layout", "strut_left", Int(-500, 1000), "0", "Free space on the left", "In pixels, on top of the gaps. The neighboring columns peek in there."),
+    s("Windows", "Layout", "strut_right", Int(-500, 1000), "0", "Free space on the right", ""),
+    s("Windows", "Layout", "strut_top", Int(-500, 1000), "0", "Free space at the top", ""),
+    s("Windows", "Layout", "strut_bottom", Int(-500, 1000), "0", "Free space at the bottom", ""),
     s("Windows", "Layout", "no_csd", Bool, "true", "Hide title bars", "Apps pick this up when they are reopened."),
     s("Windows", "Look", "radius", Int(0, 40), "14", "Corner radius", ""),
     s("Windows", "Look", "ring", Int(0, 12), "2", "Focus outline width", "0 turns the outline off."),
-    s("Windows", "Look", "shadow", Bool, "true", "Shadows", ""),
+    s("Windows", "Look", "ring_color", Text, "", "Color of the focus outline", "Like #cba6f7. Empty uses the theme."),
+    s("Windows", "Look", "ring_idle", Text, "", "Color of the other outlines", "Empty uses the theme."),
+    s("Windows", "Look", "border", Int(0, 20), "0", "Border width", "A border takes space inside the window, the outline doesn't. 0 turns it off."),
     s("Windows", "Look", "inactive_opacity", Int(30, 100), "100", "Opacity of unfocused windows (%)", ""),
+    s("Windows", "Shadows", "shadow", Bool, "true", "Shadows", ""),
+    s("Windows", "Shadows", "shadow_soft", Int(0, 200), "28", "Shadow softness", ""),
+    s("Windows", "Shadows", "shadow_spread", Int(-50, 200), "4", "Shadow size", ""),
+    s("Windows", "Shadows", "shadow_x", Int(-100, 100), "0", "Shadow shift to the right", ""),
+    s("Windows", "Shadows", "shadow_y", Int(-100, 100), "6", "Shadow shift down", ""),
+    s("Windows", "Shadows", "shadow_dark", Int(0, 100), "44", "Shadow darkness (%)", ""),
+    s("Windows", "Shadows", "shadow_behind", Bool, "false", "Draw the shadow behind the window too", "Only shows through see-through windows."),
+    s("Windows", "Tab bar", "tabs_on", Bool, "true", "Show the tab bar", "For columns with tabs (Mod+W)."),
+    s("Windows", "Tab bar", "tabs_side", Choice(&["left", "right", "top", "bottom"]), "top", "Side of the tab bar", ""),
+    s("Windows", "Tab bar", "tabs_single", Bool, "true", "Hide it for a single tab", ""),
+    s("Windows", "Tab bar", "tabs_inside", Bool, "true", "Keep it inside the column", "The windows get a bit smaller."),
+    s("Windows", "Tab bar", "tabs_width", Int(1, 40), "4", "Tab bar thickness", ""),
+    s("Windows", "Tab bar", "tabs_length", Int(5, 100), "40", "Tab bar length (%)", ""),
+    s("Windows", "Tab bar", "tabs_gap", Int(-50, 50), "6", "Distance from the window", ""),
+    s("Windows", "Tab bar", "tabs_between", Int(0, 50), "4", "Gap between tabs", ""),
+    s("Windows", "Tab bar", "tabs_radius", Int(0, 40), "4", "Tab corner radius", ""),
+    s("Workspaces", "Workspaces", "ws_back", Bool, "true", "Same shortcut again goes back", "Pressing Mod+2 on workspace 2 returns to the one before."),
+    s("Workspaces", "Workspaces", "ws_empty_top", Bool, "false", "Keep an empty workspace above the first", ""),
+    s("Overview", "Overview", "overview_zoom", Int(10, 75), "50", "Workspace size in the overview (%)", ""),
+    s("Overview", "Overview", "ov_shadow", Bool, "false", "Shadows behind the workspaces", ""),
+    s("Overview", "Behind the workspaces", "ov_wall", Choice(&["blurred wallpaper", "sharp wallpaper", "one color"]), "blurred wallpaper", "Show", "Also seen while switching workspaces."),
+    s("Overview", "Behind the workspaces", "ov_blur", Int(1, 100), "18", "Blur in the overview", "Higher is softer."),
+    s("Overview", "Behind the workspaces", "ov_dim", Int(0, 90), "25", "Darken it (%)", ""),
+    s("Overview", "Behind the workspaces", "ov_color", Text, "", "The one color", "Like #1e1e2e. Empty uses the theme."),
+    s("Overview", "Corners that open it", "hot_corner", Bool, "true", "Top left", ""),
+    s("Overview", "Corners that open it", "hot_tr", Bool, "false", "Top right", ""),
+    s("Overview", "Corners that open it", "hot_bl", Bool, "false", "Bottom left", ""),
+    s("Overview", "Corners that open it", "hot_br", Bool, "false", "Bottom right", ""),
+    s("Overview", "Window switcher (Alt+Tab)", "alt_on", Bool, "true", "Use the window switcher", ""),
+    s("Overview", "Window switcher (Alt+Tab)", "alt_delay", Int(0, 2000), "150", "Show it after (ms)", "A quick Alt+Tab switches without showing it."),
+    s("Overview", "Window switcher (Alt+Tab)", "alt_height", Int(50, 2000), "420", "Largest preview height", ""),
+    s("Overview", "Window switcher (Alt+Tab)", "alt_scale", Int(5, 100), "50", "Largest preview size (%)", "Compared to the real window."),
+    s("Overview", "Window switcher (Alt+Tab)", "alt_padding", Int(0, 100), "18", "Space around the chosen window", ""),
+    s("Overview", "Window switcher (Alt+Tab)", "alt_radius", Int(0, 60), "16", "Highlight corner radius", ""),
+    s("Overview", "Dragging to the screen edge", "drag_edge", Int(0, 500), "30", "Width of the edge", "Dragging a window there scrolls. 0 turns it off."),
+    s("Overview", "Dragging to the screen edge", "drag_delay", Int(0, 3000), "100", "Wait before scrolling (ms)", ""),
+    s("Overview", "Dragging to the screen edge", "drag_speed", Int(1, 10000), "1500", "Scroll speed", "In pixels a second."),
     s("Effects", "Blur", "blur", Bool, "true", "Blur behind the bar, menus and terminal", "Turn this off if animations stutter."),
     s("Effects", "Blur", "blur_passes", Int(1, 6), "3", "Blur strength", "Higher is smoother and costs more graphics power."),
+    s("Effects", "Blur", "blur_offset", Int(0, 200), "35", "Blur spread", "Too high for the strength shows a pattern."),
+    s("Effects", "Blur", "blur_noise", Int(0, 50), "2", "Grain (%)", "Hides stripes in smooth colors."),
+    s("Effects", "Blur", "blur_color", Int(0, 400), "140", "Color strength behind the blur (%)", "100 leaves the colors alone."),
     s("Effects", "Motion", "animations", Bool, "true", "Animations", ""),
     s("Effects", "Motion", "speed", Int(25, 400), "100", "Animation speed (%)", "200 is twice as fast."),
-    s("Effects", "Motion", "overview_zoom", Int(10, 75), "50", "Workspace size in the overview (%)", ""),
-    s("Effects", "Motion", "hot_corner", Bool, "true", "Open the overview from the top left corner", ""),
+    s("Effects", "Motion", "anim_feel", Choice(&["smooth", "crisp", "bouncy", "calm"]), "smooth", "Feel", ""),
+    s("Effects", "Animate", "anim_workspace", Bool, "true", "Switching workspaces", ""),
+    s("Effects", "Animate", "anim_open", Bool, "true", "Opening windows", ""),
+    s("Effects", "Animate", "anim_close", Bool, "true", "Closing windows", ""),
+    s("Effects", "Animate", "anim_scroll", Bool, "true", "Scrolling between columns", ""),
+    s("Effects", "Animate", "anim_move", Bool, "true", "Moving windows", ""),
+    s("Effects", "Animate", "anim_resize", Bool, "true", "Resizing windows", ""),
+    s("Effects", "Animate", "anim_overview", Bool, "true", "The overview", ""),
+    s("Effects", "Animate", "anim_switcher", Bool, "true", "Closing the window switcher", ""),
+    s("Effects", "Animate", "anim_shot", Bool, "true", "Opening the screenshot tool", ""),
+    s("Effects", "Animate", "anim_notice", Bool, "true", "niri's own messages", ""),
     s("Keyboard", "Layout", "layouts", Text, "", "Layouts", "Codes separated by commas, for example us,in. Empty uses the system layout. Mod+Alt+Space switches."),
     s("Keyboard", "Layout", "variants", Text, "", "Layout variants", "One per layout, separated by commas. For example “,hin-wx”."),
     s("Keyboard", "Layout", "xkb_options", Text, "", "Keyboard options", "For example caps:escape."),
+    s("Keyboard", "Layout", "kb_model", Text, "", "Keyboard model", "Only for unusual keyboards, for example macbook79."),
+    s("Keyboard", "Layout", "kb_track", Choice(&["everywhere", "each window"]), "everywhere", "Remember the layout for", ""),
+    s("Keyboard", "Shortcuts", "mod_key", Choice(&["Super", "Alt", "Ctrl", "Shift"]), "Super", "The Mod key", "Used by all shortcuts. Super is the Windows key."),
+    s("Keyboard", "Shortcuts", "keys_at_login", Bool, "false", "Show the list of shortcuts after login", ""),
+    s("Keyboard", "Shortcuts", "keys_unbound", Bool, "false", "List actions without a shortcut too", ""),
     s("Keyboard", "Typing", "repeat_delay", Int(100, 2000), "300", "Delay before a held key repeats (ms)", ""),
     s("Keyboard", "Typing", "repeat_rate", Int(1, 100), "40", "Repeats per second", ""),
     s("Keyboard", "Typing", "numlock", Bool, "true", "Num Lock on at start", ""),
-    s("Mouse and touchpad", "Touchpad", "tap", Bool, "true", "Tap to click", ""),
-    s("Mouse and touchpad", "Touchpad", "tp_natural", Bool, "true", "Natural scrolling", ""),
-    s("Mouse and touchpad", "Touchpad", "dwt", Bool, "true", "Ignore the touchpad while typing", ""),
-    s("Mouse and touchpad", "Touchpad", "tp_speed", Int(-100, 100), "20", "Touchpad speed", "From -100 to 100."),
-    s("Mouse and touchpad", "Mouse", "mouse_flat", Bool, "true", "Turn off mouse acceleration", ""),
-    s("Mouse and touchpad", "Mouse", "mouse_natural", Bool, "false", "Natural scrolling with the wheel", ""),
-    s("Mouse and touchpad", "Mouse", "mouse_speed", Int(-100, 100), "0", "Mouse speed", "From -100 to 100."),
-    s("Mouse and touchpad", "Mouse", "focus_mouse", Bool, "true", "Focus the window under the pointer", ""),
-    s("Mouse and touchpad", "Mouse", "warp", Bool, "true", "Move the pointer to the focused window", ""),
+    s("Mouse and touchpad", "Touchpad", "tp_tap", Bool, "true", "Tap to click", ""),
+    s("Mouse and touchpad", "Touchpad", "tp_dwt", Bool, "true", "Ignore the touchpad while typing", ""),
+    s("Mouse and touchpad", "Touchpad", "tp_dwtp", Bool, "false", "Ignore it while using the TrackPoint", ""),
+    s("Mouse and touchpad", "Touchpad", "tp_drag", Bool, "true", "Tap and drag", ""),
+    s("Mouse and touchpad", "Touchpad", "tp_draglock", Bool, "false", "Keep dragging when the finger lifts briefly", ""),
+    s("Mouse and touchpad", "Touchpad", "tp_click", Choice(&["automatic", "by finger count", "by area"]), "automatic", "Right and middle click", "By finger count: two fingers for right, three for middle."),
+    s("Mouse and touchpad", "Touchpad", "tp_tapmap", Choice(&["right, middle", "middle, right"]), "right, middle", "Tapping with two and three fingers", ""),
+    s("Mouse and touchpad", "Touchpad", "tp_factor", Int(5, 1000), "100", "Touchpad scroll speed (%)", ""),
+    s("Mouse and touchpad", "Touchpad", "tp_external", Bool, "false", "Turn it off while a mouse is connected", ""),
+    s("Mouse and touchpad", "Touchpad", "tp_off", Bool, "false", "Turn the touchpad off", "Keep a mouse at hand."),
+    s("Mouse and touchpad", "Touchpad", "tp_natural", Bool, "true", "Natural scrolling (touchpad)", ""),
+    s("Mouse and touchpad", "Touchpad", "tp_speed", Int(-100, 100), "20", "Speed (touchpad)", "From -100 to 100."),
+    s("Mouse and touchpad", "Touchpad", "tp_flat", Bool, "false", "Turn off acceleration (touchpad)", "The pointer then moves the same however fast you are."),
+    s("Mouse and touchpad", "Touchpad", "tp_left", Bool, "false", "Left-handed (touchpad)", "Swaps the left and right button."),
+    s("Mouse and touchpad", "Touchpad", "tp_middle", Bool, "false", "Left and right together make a middle click (touchpad)", ""),
+    s("Mouse and touchpad", "Touchpad", "tp_scroll", Choice(&["automatic", "two fingers", "edge", "holding a button", "off"]), "automatic", "Scroll (touchpad) by", ""),
+    s("Mouse and touchpad", "Touchpad", "tp_button", Choice(&["middle", "right", "back", "forward", "side", "extra"]), "middle", "Button to hold for scrolling (touchpad)", "Only when scrolling by holding a button."),
+    s("Mouse and touchpad", "Touchpad", "tp_lock", Bool, "false", "Click that button instead of holding it (touchpad)", ""),
+    s("Mouse and touchpad", "Mouse", "mouse_natural", Bool, "false", "Natural scrolling (mouse)", ""),
+    s("Mouse and touchpad", "Mouse", "mouse_speed", Int(-100, 100), "0", "Speed (mouse)", "From -100 to 100."),
+    s("Mouse and touchpad", "Mouse", "mouse_flat", Bool, "true", "Turn off acceleration (mouse)", "The pointer then moves the same however fast you are."),
+    s("Mouse and touchpad", "Mouse", "mouse_left", Bool, "false", "Left-handed (mouse)", "Swaps the left and right button."),
+    s("Mouse and touchpad", "Mouse", "mouse_middle", Bool, "false", "Left and right together make a middle click (mouse)", ""),
+    s("Mouse and touchpad", "Mouse", "mouse_factor", Int(5, 1000), "100", "Wheel speed (%)", ""),
+    s("Mouse and touchpad", "Mouse", "mouse_scroll", Choice(&["wheel", "holding a button"]), "wheel", "Scroll (mouse) by", ""),
+    s("Mouse and touchpad", "Mouse", "mouse_button", Choice(&["middle", "right", "back", "forward", "side", "extra"]), "middle", "Button to hold for scrolling (mouse)", "Only when scrolling by holding a button."),
+    s("Mouse and touchpad", "Mouse", "mouse_lock", Bool, "false", "Click that button instead of holding it (mouse)", ""),
+    s("Mouse and touchpad", "Mouse", "mid_paste", Bool, "true", "Paste selected text with a middle click", ""),
+    s("Mouse and touchpad", "Focus", "focus_mouse", Bool, "true", "Focus the window under the pointer", ""),
+    s("Mouse and touchpad", "Focus", "focus_scroll", Int(0, 100), "0", "Even if the view has to scroll by (%)", "0 only focuses windows that are fully visible."),
+    s("Mouse and touchpad", "Focus", "warp", Bool, "true", "Move the pointer to the focused window", ""),
+    s("Mouse and touchpad", "Focus", "warp_mode", Choice(&["just inside", "to its middle", "always to its middle"]), "just inside", "Where to", ""),
     s("Mouse and touchpad", "Cursor", "cursor_theme", Cursor, "Adwaita", "Cursor theme", ""),
     s("Mouse and touchpad", "Cursor", "cursor_size", Int(12, 96), "24", "Cursor size", ""),
     s("Mouse and touchpad", "Cursor", "cursor_hide", Bool, "true", "Hide the cursor while typing", ""),
+    s("Mouse and touchpad", "Cursor", "cursor_after", Int(0, 600), "5", "Hide the cursor when it rests for (seconds)", "0 never hides it."),
+    s("Other pointers", "TrackPoint", "point_natural", Bool, "false", "Natural scrolling (TrackPoint)", ""),
+    s("Other pointers", "TrackPoint", "point_speed", Int(-100, 100), "0", "Speed (TrackPoint)", "From -100 to 100."),
+    s("Other pointers", "TrackPoint", "point_flat", Bool, "false", "Turn off acceleration (TrackPoint)", "The pointer then moves the same however fast you are."),
+    s("Other pointers", "TrackPoint", "point_left", Bool, "false", "Left-handed (TrackPoint)", "Swaps the left and right button."),
+    s("Other pointers", "TrackPoint", "point_middle", Bool, "false", "Left and right together make a middle click (TrackPoint)", ""),
+    s("Other pointers", "TrackPoint", "point_scroll", Choice(&["automatic", "holding a button", "off"]), "automatic", "Scroll (TrackPoint) by", ""),
+    s("Other pointers", "TrackPoint", "point_button", Choice(&["middle", "right", "back", "forward", "side", "extra"]), "middle", "Button to hold for scrolling (TrackPoint)", "Only when scrolling by holding a button."),
+    s("Other pointers", "TrackPoint", "point_lock", Bool, "false", "Click that button instead of holding it (TrackPoint)", ""),
+    s("Other pointers", "TrackPoint", "point_off", Bool, "false", "Turn it off (TrackPoint)", ""),
+    s("Other pointers", "Trackball", "ball_natural", Bool, "false", "Natural scrolling (trackball)", ""),
+    s("Other pointers", "Trackball", "ball_speed", Int(-100, 100), "0", "Speed (trackball)", "From -100 to 100."),
+    s("Other pointers", "Trackball", "ball_flat", Bool, "false", "Turn off acceleration (trackball)", "The pointer then moves the same however fast you are."),
+    s("Other pointers", "Trackball", "ball_left", Bool, "false", "Left-handed (trackball)", "Swaps the left and right button."),
+    s("Other pointers", "Trackball", "ball_middle", Bool, "false", "Left and right together make a middle click (trackball)", ""),
+    s("Other pointers", "Trackball", "ball_scroll", Choice(&["automatic", "holding a button", "off"]), "automatic", "Scroll (trackball) by", ""),
+    s("Other pointers", "Trackball", "ball_button", Choice(&["middle", "right", "back", "forward", "side", "extra"]), "middle", "Button to hold for scrolling (trackball)", "Only when scrolling by holding a button."),
+    s("Other pointers", "Trackball", "ball_lock", Bool, "false", "Click that button instead of holding it (trackball)", ""),
+    s("Other pointers", "Trackball", "ball_off", Bool, "false", "Turn it off (trackball)", ""),
+    s("Other pointers", "Drawing tablet", "pen_map", Text, "", "Draws on the monitor", "A name like DP-1, or “focused”. Empty covers all monitors."),
+    s("Other pointers", "Drawing tablet", "pen_left", Bool, "false", "Left-handed (tablet)", "Turns the tablet around."),
+    s("Other pointers", "Drawing tablet", "pen_off", Bool, "false", "Turn it off (tablet)", ""),
+    s("Other pointers", "Touchscreen", "touch_map", Text, "", "Belongs to the monitor", "A name like eDP-1. Empty lets niri choose."),
+    s("Other pointers", "Touchscreen", "touch_off", Bool, "false", "Turn it off (touchscreen)", ""),
     s("Power", "When you step away", "lock_after", Int(0, 600), "5", "Lock the screen after (minutes)", "0 means never."),
     s("Power", "When you step away", "screen_off_after", Int(0, 600), "6", "Turn the screen off after (minutes)", "0 means never."),
     s("Power", "When you step away", "sleep_after", Int(0, 600), "0", "Sleep after (minutes)", "0 means never."),
     s("Power", "When you step away", "lock_on_sleep", Bool, "true", "Lock the screen before sleeping", ""),
     s("Power", "When you step away", "power_key", Choice(&["sleep", "shut down"]), "sleep", "Power button", ""),
+    s("Power", "Run a command", "lid_close", Text, "", "When the lid closes", "For example: swaylock -f"),
+    s("Power", "Run a command", "lid_open", Text, "", "When the lid opens", ""),
+    s("Power", "Run a command", "tablet_on", Text, "", "When it turns into a tablet", "For computers that fold over."),
+    s("Power", "Run a command", "tablet_off", Text, "", "When it turns back into a laptop", ""),
+    s("Startup", "Desktop", "x11", Bool, "true", "Run older apps made for X11", "Needs a new login."),
+    s("Startup", "Desktop", "config_notice", Bool, "true", "Tell me about mistakes in niri's config", ""),
     s("Displays", "Night light", "night_light", Bool, "false", "Warmer colors at night", ""),
     s("Displays", "Night light", "night_temp", Int(1500, 6400), "4000", "Color temperature", "Lower is warmer. Daylight is 6500."),
     s("Displays", "Night light", "night_start", Text, "20:00", "Night light from", ""),
@@ -92,6 +210,7 @@ pub static SCHEMA: &[Setting] = &[
     s("Screenshots", "Camera button on the bar", "shot_click", Choice(&["choose an area", "window", "whole screen", "menu"]), "choose an area", "When clicked", "A right-click always opens the menu."),
     s("Screenshots", "Pictures", "shot_folder", Text, "~/Pictures/Screenshots", "Save in", "A folder. ~ is your home folder."),
     s("Screenshots", "Pictures", "shot_pointer", Bool, "false", "Include the mouse pointer", "For the camera button. In the area picker, P switches it."),
+    s("Screenshots", "Text from the screen", "ocr_lang", Text, "eng", "Language of the text", "Mod+Shift+X copies text from the screen. Join several with +, such as eng+hin. Each needs its package, such as tesseract-data-hin."),
     s("Clock and weather", "Calendar and clock", "week_start", Choice(&["monday", "saturday", "sunday"]), "monday", "First day of the week", ""),
     s("Clock and weather", "Calendar and clock", "week_numbers", Bool, "false", "Show week numbers", ""),
     s("Clock and weather", "Calendar and clock", "clock_24", Bool, "true", "24-hour time", "In the calendar, clocks and alarms. The bar has its own format under Waybar."),
@@ -157,7 +276,7 @@ pub static MODULES: &[(&str, &str)] = &[
     ("custom/next", "Timer and next event"), ("custom/screenshot", "Screenshot"),
     ("group/tools", "Tools group"), ("group/links", "Pinned apps"), ("wlr/taskbar", "Open windows"), ("custom/clipboard", "Clipboard"),
     ("custom/wallpaper", "Wallpaper"), ("custom/style", "Bar style"), ("custom/mode", "Light or dark"), ("custom/keys", "Shortcuts"), ("custom/night", "Night light"),
-    ("power-profiles-daemon", "Power mode"), ("custom/settings", "Settings"), ("disk", "Disk space"),
+    ("power-profiles-daemon", "Power mode"), ("custom/settings", "Settings"), ("custom/emoji", "Emoji"), ("custom/calc", "Calculator"), ("custom/game", "Game mode"), ("disk", "Disk space"),
 ];
 pub static AREAS: &[(&str, &str, &[&str])] = &[
     ("modules-left", "Left", &["custom/launcher", "niri/workspaces", "niri/window"]),
@@ -165,7 +284,7 @@ pub static AREAS: &[(&str, &str, &[&str])] = &[
     ("modules-right", "Right", &["mpris", "privacy", "group/tools", "group/system", "group/devices", "custom/screenshot", "tray", "idle_inhibitor", "custom/power"]),
     ("group/system", "System group", &["custom/updates", "cpu", "memory", "temperature"]),
     ("group/devices", "Device group", &["niri/language", "bluetooth", "network", "pulseaudio", "backlight", "battery"]),
-    ("group/tools", "Tools group", &["custom/clipboard", "custom/wallpaper", "custom/style", "custom/mode", "custom/night", "power-profiles-daemon", "custom/keys", "custom/settings"]),
+    ("group/tools", "Tools group", &["custom/clipboard", "custom/emoji", "custom/calc", "custom/game", "custom/wallpaper", "custom/style", "custom/mode", "custom/night", "power-profiles-daemon", "custom/keys", "custom/settings"]),
 ];
 type Layout = (&'static str, &'static [(&'static str, &'static [&'static str])]);
 /// Ready-made places for the modules
@@ -237,6 +356,10 @@ pub struct Screen {
     pub transform: String,
     pub position: Option<(i32, i32)>,
     pub vrr: bool,
+    /// Not only for windows that ask for it
+    pub vrr_always: bool,
+    pub off: bool,
+    pub focus: bool,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -248,6 +371,10 @@ pub struct Data {
     /// (keys, command)
     pub binds: Vec<(String, String)>,
     pub startup: Vec<String>,
+    pub rules: Vec<compositor::Rule>,
+    pub spaces: Vec<compositor::Space>,
+    /// Environment variables
+    pub env: Vec<(String, String)>,
     /// Apps pinned to the bar
     pub links: Vec<Link>,
     /// Apps pinned to the dock. None: the usual ones, until someone changes them
@@ -289,20 +416,25 @@ impl Data {
             self.bar.insert(area.into(), modules);
         }
     }
-    fn on(&self, key: &str) -> bool {
+    pub(crate) fn on(&self, key: &str) -> bool {
         self.get(key) == "true"
     }
-    fn number(&self, key: &str) -> Res<i64> {
+    pub(crate) fn number(&self, key: &str) -> Res<i64> {
         self.get(key).parse().map_err(|_| format!("“{}” must be a number.", setting(key).label))
     }
-    fn percent(&self, key: &str) -> Res<String> {
+    pub(crate) fn percent(&self, key: &str) -> Res<String> {
         Ok(decimal(self.number(key)? as f64 / 100.0))
     }
-    fn any(&self, keys: &[&str]) -> bool {
+    pub(crate) fn any(&self, keys: &[&str]) -> bool {
         keys.iter().any(|k| self.values.contains_key(*k))
     }
     /// Drop anything this version doesn't know.
     fn clean(mut self) -> Self {
+        for (old, new) in [("tap", "tp_tap"), ("dwt", "tp_dwt")] {
+            if let Some(v) = self.values.remove(old) {
+                self.values.insert(new.into(), v);
+            }
+        }
         self.values.retain(|k, _| SCHEMA.iter().any(|s| s.key == k));
         self.bar.retain(|k, _| AREAS.iter().any(|a| a.0 == k));
         for list in self.bar.values_mut() {
@@ -314,20 +446,20 @@ impl Data {
 
 // ---------- writers ----------
 /// Always with a decimal point, as niri's config wants.
-fn decimal(n: f64) -> String {
+pub(crate) fn decimal(n: f64) -> String {
     format!("{:?}", (n * 1000.0).round() / 1000.0)
 }
 /// A quoted string for KDL, CSS and rasi.
-fn q(text: &str) -> Res<String> {
+pub(crate) fn q(text: &str) -> Res<String> {
     if text.chars().any(char::is_control) {
         return Err("Text must fit on one line.".into());
     }
     Ok(format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\"")))
 }
-fn flag(name: &str, on: bool) -> String {
+pub(crate) fn flag(name: &str, on: bool) -> String {
     if on { name.into() } else { format!("{name} false") }
 }
-fn section(out: &mut Vec<String>, name: &str, rows: Vec<String>) {
+pub(crate) fn section(out: &mut Vec<String>, name: &str, rows: Vec<String>) {
     if !rows.is_empty() {
         out.push(format!("{name} {{"));
         out.extend(rows.into_iter().map(|r| format!("    {r}")));
@@ -353,13 +485,7 @@ pub fn niri(d: &Data) -> Res<String> {
     if set("center_single") {
         rows.push(flag("always-center-single-column", d.on("center_single")));
     }
-    if set("ring") {
-        let width = d.number("ring")?;
-        rows.push(if width > 0 { format!("focus-ring {{ on; width {width}; }}") } else { "focus-ring { off; }".into() });
-    }
-    if set("shadow") {
-        rows.push(format!("shadow {{ {}; }}", if d.on("shadow") { "on" } else { "off" }));
-    }
+    compositor::layout(d, &mut rows)?;
     section(&mut out, "layout", rows);
     if set("no_csd") {
         out.push(flag("prefer-no-csd", d.on("no_csd")));
@@ -393,22 +519,7 @@ pub fn niri(d: &Data) -> Res<String> {
         section(&mut out, "window-rule", vec![format!("match app-id={}", q(&format!("^({})$", private.join("|")))?), "block-out-from \"screen-capture\"".into()]);
     }
 
-    if !d.on("blur") {
-        out.push("blur { off; }".into());
-    } else if set("blur_passes") {
-        out.push(format!("blur {{ passes {}; }}", d.number("blur_passes")?));
-    }
-    if !d.on("animations") {
-        out.push("animations { off; }".into());
-    } else if set("speed") {
-        out.push(format!("animations {{ slowdown {}; }}", decimal(100.0 / d.number("speed")?.max(1) as f64)));
-    }
-    if set("overview_zoom") {
-        out.push(format!("overview {{ zoom {}; }}", d.percent("overview_zoom")?));
-    }
-    if !d.on("hot_corner") {
-        out.push("gestures { hot-corners { off; }; }".into());
-    }
+    compositor::rest(d, &mut out)?;
 
     let mut input = vec![];
     let mut keyboard = vec![];
@@ -418,6 +529,7 @@ pub fn niri(d: &Data) -> Res<String> {
             xkb.push(format!("{name} {}", q(d.get(key).trim())?));
         }
     }
+    compositor::input(d, &mut input, &mut keyboard, &mut xkb)?;
     if !xkb.is_empty() {
         keyboard.push(format!("xkb {{ {}; }}", xkb.join("; ")));
     }
@@ -431,24 +543,6 @@ pub fn niri(d: &Data) -> Res<String> {
     }
     if !keyboard.is_empty() {
         input.push(format!("keyboard {{ {}; }}", keyboard.join("; ")));
-    }
-    // niri replaces these two sections as a whole, so they are always written in full.
-    if d.any(&["tap", "tp_natural", "dwt", "tp_speed"]) {
-        let mut parts: Vec<String> = [("tap", "tap"), ("dwt", "dwt"), ("tp_natural", "natural-scroll")].iter().filter(|p| d.on(p.0)).map(|p| p.1.into()).collect();
-        parts.push(format!("accel-speed {}", d.percent("tp_speed")?));
-        input.push(format!("touchpad {{ {}; }}", parts.join("; ")));
-    }
-    if d.any(&["mouse_flat", "mouse_natural", "mouse_speed"]) {
-        let mut parts: Vec<String> = [("mouse_flat", "accel-profile \"flat\""), ("mouse_natural", "natural-scroll")].iter().filter(|p| d.on(p.0)).map(|p| p.1.into()).collect();
-        parts.push(format!("accel-speed {}", d.percent("mouse_speed")?));
-        input.push(format!("mouse {{ {}; }}", parts.join("; ")));
-    }
-    // Always written when on: niri has no "false" form for these two.
-    if d.on("focus_mouse") {
-        input.push("focus-follows-mouse max-scroll-amount=\"0%\"".into()); // never scrolls the view
-    }
-    if d.on("warp") {
-        input.push("warp-mouse-to-focus".into());
     }
     if d.get("power_key") == "shut down" {
         input.push("disable-power-key-handling".into());
@@ -464,6 +558,10 @@ pub fn niri(d: &Data) -> Res<String> {
     }
     if set("cursor_hide") {
         cursor.push(flag("hide-when-typing", d.on("cursor_hide")));
+    }
+    if set("cursor_after") {
+        // There is no word for "never", so that is about 49 days
+        cursor.push(format!("hide-after-inactive-ms {}", match d.number("cursor_after")? { 0 => 4_294_967_295, n => n * 1000 }));
     }
     section(&mut out, "cursor", cursor);
 
@@ -482,7 +580,13 @@ pub fn niri(d: &Data) -> Res<String> {
             rows.push(format!("position x={x} y={y}"));
         }
         if screen.vrr {
-            rows.push("variable-refresh-rate on-demand=true".into());
+            rows.push(if screen.vrr_always { "variable-refresh-rate" } else { "variable-refresh-rate on-demand=true" }.into());
+        }
+        if screen.focus {
+            rows.push("focus-at-startup".into());
+        }
+        if screen.off {
+            rows.push("off".into());
         }
         section(&mut out, &format!("output {}", q(name)?), rows);
     }
@@ -726,6 +830,16 @@ pub fn env(d: &Data) -> Res<String> {
         ("shot_pointer", d.get("shot_pointer").into()),
         ("shot_folder", shot_folder(d)?),
         ("dock", match d.get("dock") { "off" => "off", "always" => "always", _ => "hide" }.into()),
+        ("ocr_lang", {
+            let lang = d.get("ocr_lang").trim();
+            if lang.is_empty() || !lang.split('+').all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
+                return Err("Write the language of the text like eng or eng+hin.".into());
+            }
+            lang.into()
+        }),
+        ("ov_wall", match d.get("ov_wall") { "sharp wallpaper" => "sharp", _ => "blur" }.into()),
+        ("ov_blur", d.number("ov_blur")?.to_string()),
+        ("ov_dim", d.number("ov_dim")?.to_string()),
         ("bar_show", if d.get("bar_show") == "always" { "always" } else { "overview" }.into()),
         ("wall_every", match d.get("wall_every").split_once(' ') { Some((n, "minutes")) => n.parse::<i64>().unwrap_or(0), Some((n, _)) => n.parse::<i64>().unwrap_or(0) * 60, None => 0 }.to_string()),
     ];
@@ -854,6 +968,9 @@ pub fn apply(data: &Data, remember: bool) -> Res<()> {
     let tool = |name: &str| root().join("bin").join(name).to_string_lossy().into_owned();
     let inside = std::env::var_os("NIRI_SOCKET").is_some();
     if changed.contains("niri-arch/studio.env") {
+        if inside {
+            quiet(&[tool("nr-wallpaper").as_str(), "backdrop"]); // only works if something changed for it
+        }
         if state_dir().join("niri-arch/theme").is_file() {
             quiet(&[tool("nr-theme").as_str(), "reload"]); // reloads Waybar and kitty too
         }
@@ -953,11 +1070,27 @@ pub fn cursor_themes() -> Vec<String> {
 }
 
 /// (action, keys) from binds.kdl, for reference
+/// Everything niri can do on a shortcut: (command, description)
+pub fn niri_actions() -> Vec<(String, String)> {
+    let help = quiet(&["niri", "msg", "action", "--help"]);
+    let mut out: Vec<(String, String)> = help.lines().skip_while(|l| !l.starts_with("Commands:")).skip(1).take_while(|l| !l.trim().is_empty())
+        .filter_map(|l| l.trim().split_once("  ")).filter(|a| a.0 != "help").map(|(name, text)| (name.to_owned(), format!("{} ({name})", text.trim()))).collect();
+    out.sort_by_key(|a| a.1.to_lowercase());
+    out
+}
+/// (app ID, name) of the windows that are open now
+pub fn open_windows() -> Vec<(String, String)> {
+    let all: Value = serde_json::from_str(&quiet(&["niri", "msg", "--json", "windows"])).unwrap_or_default();
+    let mut out: Vec<(String, String)> = all.as_array().into_iter().flatten().filter_map(|w| Some(w["app_id"].as_str()?.to_owned())).filter(|a| !a.is_empty()).map(|a| (a.clone(), a)).collect();
+    out.sort();
+    out.dedup();
+    out
+}
 pub fn shipped_binds() -> Vec<(String, String)> {
     let text = fs::read_to_string(config_dir().join("niri/binds.kdl")).unwrap_or_default();
     let title = Regex::new(r#"hotkey-overlay-title="([^"]*)""#).unwrap();
     text.lines()
-        .filter(|l| l.starts_with("    ") && !l.trim_start().starts_with("//"))
+        .filter(|l| l.starts_with("    ") && !l.contains("hotkey-overlay-title=null") && !l.trim_start().starts_with("//"))
         .filter_map(|l| {
             let (keys, rest) = l.trim().split_once(' ')?;
             let action = rest.split_once('{')?.1.trim().trim_end_matches(['}', ' ', ';']);
@@ -1035,7 +1168,7 @@ mod tests {
             Font => vec!["We\"ird \\ Font".into()],
             Cursor => vec!["Bibata".into()],
             Style => STYLES.iter().map(|s| s.0.into()).collect(),
-            Text => vec![match s.key { "clock" => "%H:%M", "night_start" | "night_end" => "9:30", "shot_folder" => "~/My \"100%\" shots/", "layouts" => "us,in", _ => "a.b, c" }.into()],
+            Text => vec![match s.key { "clock" => "%H:%M", "night_start" | "night_end" => "9:30", "shot_folder" => "~/My \"100%\" shots/", "layouts" => "us,in", "ocr_lang" => "eng+chi_sim", "preset_widths" | "preset_heights" => "25, 50%, 100", "ring_color" | "ring_idle" | "ov_color" => "#a1b2c3", _ => "a.b, c" }.into()],
         }
     }
 
@@ -1064,7 +1197,18 @@ mod tests {
                 all.values.insert(s.key.into(), value);
             }
         }
-        all.outputs.insert("eDP-1".into(), Screen { mode: "1920x1080@60.000".into(), scale: "1.25".into(), transform: "90".into(), position: Some((-100, 0)), vrr: true });
+        all.outputs.insert("eDP-1".into(), Screen { mode: "1920x1080@60.000".into(), scale: "1.25".into(), transform: "90".into(), position: Some((-100, 0)), vrr: true, vrr_always: true, off: true, focus: true });
+        use compositor::{Rule, Space, HIDE, OPEN, PLACES};
+        all.env = vec![("MY_VAR".into(), "a \"b\"".into()), ("GONE".into(), String::new())];
+        all.spaces = vec![Space { name: "web \"1\"".into(), monitor: "DP-1".into() }, Space { name: "chat".into(), ..Default::default() }];
+        let full = |i: usize, yes: &str| Rule {
+            app: "org.a+b".into(), title: "x (y)".into(), open: OPEN[i % OPEN.len()].0.into(), place: PLACES[i % PLACES.len()].0.into(), hide: HIDE[i % HIDE.len()].0.into(),
+            focus: yes.into(), blur: yes.into(), shadow: yes.into(), outline: yes.into(), tabs: yes.into(), vrr: yes.into(), workspace: "chat".into(), monitor: "DP-1".into(),
+            width: "60".into(), height: "50".into(), min_width: "100".into(), max_width: "900".into(), min_height: "100".into(), max_height: "900".into(), opacity: "90".into(), radius: "4".into(), scroll: "150".into(),
+        };
+        all.rules = (0..9).map(|i| full(i, if i % 2 == 0 { "yes" } else { "no" })).collect();
+        all.rules.push(Rule { app: "only".into(), ..Default::default() });
+        check(&Data { rules: all.rules.clone(), spaces: all.spaces.clone(), env: all.env.clone(), ..Default::default() }, "rules, workspaces and variables");
         all.binds = vec![("Mod+T".into(), "notify-send \"hi \\ there\"".into()), ("Mod+Shift+F5".into(), "x".into())];
         all.startup = vec!["a 'b'".into()];
         check(&all, "everything at once");
@@ -1084,8 +1228,21 @@ mod tests {
         for time in ["25:00", "7", "20:5", "20:00\nx=1", ""] {
             assert!(env(&with(&[("night_start", time)])).is_err(), "{time}");
         }
+        use compositor::{Rule, Space};
+        let rule = |r: Rule| niri(&Data { rules: vec![r], ..Default::default() });
+        assert!(rule(Rule { open: "floating".into(), ..Default::default() }).is_err() && rule(Rule { app: "a".into(), opacity: "300".into(), ..Default::default() }).is_err());
+        assert!(rule(Rule { app: "a\nb".into(), ..Default::default() }).is_err() && rule(Rule { app: "a".into(), width: "x".into(), ..Default::default() }).is_err());
+        let space = |n: &str| Space { name: n.into(), ..Default::default() };
+        assert!(niri(&Data { spaces: vec![space("a"), space("A ")], ..Default::default() }).is_err());
+        assert!(niri(&Data { env: vec![("a b".into(), "x".into())], ..Default::default() }).is_err());
+        for (key, value) in [("preset_widths", "0"), ("preset_widths", ""), ("preset_heights", "a"), ("ring_color", "red")] {
+            assert!(niri(&with(&[(key, value)])).is_err(), "{key}={value}");
+        }
         for folder in ["", "x", "../x", "/a\nb"] {
             assert!(env(&with(&[("shot_folder", folder)])).is_err(), "{folder:?}");
+        }
+        for lang in ["", "eng+", "-l x", "eng;rm"] {
+            assert!(env(&with(&[("ocr_lang", lang)])).is_err(), "{lang:?}");
         }
         assert!(kitty(&with(&[("term_font", "a\nallow_remote_control yes")])).is_err());
     }
@@ -1148,9 +1305,9 @@ mod tests {
 
     #[test]
     fn old_saves_still_load() {
-        let text = r#"{"values":{"gaps":"18","gone":"1"},"bar":{"modules-left":["clock","nope"]},"outputs":{"eDP-1":{"mode":"1x1@60.000","position":[-1,2],"vrr":true}},"binds":[["Mod+G","gimp"]],"startup":["x"]}"#;
+        let text = r#"{"values":{"gaps":"18","gone":"1","tap":"false"},"bar":{"modules-left":["clock","nope"]},"outputs":{"eDP-1":{"mode":"1x1@60.000","position":[-1,2],"vrr":true}},"binds":[["Mod+G","gimp"]],"startup":["x"]}"#;
         let data = serde_json::from_str::<Data>(text).unwrap().clean();
-        assert_eq!((data.get("gaps"), data.values.len()), ("18", 1));
+        assert_eq!((data.get("gaps"), data.get("tp_tap"), data.values.len()), ("18", "false", 2));
         assert_eq!(data.bar["modules-left"], ["clock"]);
         assert_eq!(data.outputs["eDP-1"].position, Some((-1, 2)));
         assert_eq!(data.binds[0].1, "gimp");

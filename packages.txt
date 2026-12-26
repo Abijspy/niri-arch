@@ -60,6 +60,9 @@ cliphist
 btop
 sound-theme-freedesktop
 satty
+tesseract
+tesseract-data-eng
+wtype
 pacman-contrib
 papirus-icon-theme
 adwaita-cursors

@@ -12,14 +12,40 @@ pointer="$(get shot_pointer)"; pointer="${pointer:-false}"
 
 menu() {
     local rows=('area|\xef\x84\xa5|Choose an area' 'window|\xef\x8b\x90|This window' 'screen|\xef\x84\x88|Whole screen'
-                'delay|\xef\x89\x92|Whole screen in 5 seconds' 'color|\xef\x87\xbb|Pick a color' 'folder|\xef\x81\xbc|Open the folder')
+                'delay|\xef\x89\x92|Whole screen in 5 seconds' 'text|\xef\x80\xb1|Copy text from an area' 'color|\xef\x87\xbb|Pick a color' 'folder|\xef\x81\xbc|Open the folder')
     if command -v satty >/dev/null; then rows+=('edit|\xef\x81\x84|Draw on the last one'); fi
     local row i
     i="$(for row in "${rows[@]}"; do row="${row#*|}"; printf '<span font="JetBrainsMono Nerd Font 13">%b</span>   %s\n' "${row%%|*}" "${row#*|}"; done |
-        rofi -dmenu -i -p Screenshot -markup-rows -format i -theme list -theme-str 'window{width:420px;} listview{lines:7; dynamic:true; fixed-height:false;}')" || exit 0
+        rofi -dmenu -i -p Screenshot -markup-rows -format i -theme list -theme-str 'window{width:420px;} listview{lines:8; dynamic:true; fixed-height:false;}')" || exit 0
     [[ "$i" =~ ^[0-9]+$ ]] || exit 0
     sleep 0.3    # so the menu is gone from the picture
     take "${rows[$i]%%|*}"
+}
+
+# Read the text in an area. The picture is only a step on the way, so it isn't kept.
+text() {
+    local lang file waited=0 found one
+    lang="$(get ocr_lang)"; lang="${lang:-eng}"
+    command -v tesseract >/dev/null || { say 'No text reader' 'Install tesseract and tesseract-data-eng.'; exit 1; }
+    for one in ${lang//+/ }; do
+        tesseract --list-langs 2>&1 | grep -qx "$one" || { say "The language $one is missing" "Install tesseract-data-$one, or change it in Desktop Studio > Screenshots."; exit 1; }
+    done
+    dir="$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/nr-text.XXXXXX")"
+    trap 'rm -rf "$dir"' EXIT    # dir isn't local, because this runs after the function
+    file="$dir/shot.png"
+    niri msg action screenshot --show-pointer false --path "$file" || exit 1
+    # niri doesn't tell when someone cancels, so stop waiting after a minute
+    until [[ -s "$file" ]]; do sleep 0.2; waited=$((waited + 1)); (( waited < 300 )) || exit 0; done
+    sleep 0.3
+    local im=magick; command -v magick >/dev/null || im=convert
+    # Letters on a screen are small for a reader made for scans, and often light on dark
+    "$im" "$file" -alpha off -colorspace Gray -resize 300% "$dir/big.png" || exit 1
+    if (( $("$im" "$dir/big.png" -format '%[fx:int(mean*100)]' info:) < 50 )); then "$im" "$dir/big.png" -negate "$dir/big.png"; fi
+    "$im" "$dir/big.png" -normalize -bordercolor white -border 30 "$dir/big.png"
+    found="$(tesseract "$dir/big.png" - -l "$lang" --psm 6 2>/dev/null | sed -e 's/[[:space:]]*$//' | sed -e '/./,$!d')"
+    if [[ -z "$found" ]]; then say 'No text found' 'Try a larger area around the text.'; exit 0; fi
+    printf '%s' "$found" | wl-copy
+    say 'Text copied' "$(head -c 200 <<<"$found" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')"
 }
 
 take() {
@@ -29,6 +55,7 @@ take() {
         screen) niri msg action screenshot-screen --show-pointer "$pointer" ;;
         delay)  sleep 5; niri msg action screenshot-screen --show-pointer "$pointer" ;;
         menu)   menu ;;
+        text)   text ;;
         folder) mkdir -p "$folder"; exec xdg-open "$folder" ;;
         color)
             local hex
@@ -41,7 +68,7 @@ take() {
             last="$(find "$folder" -maxdepth 1 -name '*.png' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n1 | cut -d' ' -f2-)"
             [[ -n "$last" ]] || { say 'No screenshot yet'; exit 0; }
             exec satty --filename "$last" --output-filename "${last%.png}-edited.png" ;;
-        *) echo "Usage: nr-shot [click|menu|area|window|screen|delay|color|folder|edit]" >&2; exit 1 ;;
+        *) echo "Usage: nr-shot [click|menu|area|window|screen|delay|text|color|folder|edit]" >&2; exit 1 ;;
     esac
 }
 

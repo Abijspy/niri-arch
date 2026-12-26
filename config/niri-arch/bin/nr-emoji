@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Emoji picker. Types the emoji where the cursor is, and copies it.
+set -uo pipefail
+data="$(dirname "$(dirname "$(readlink -f "$0")")")/emoji.tsv"
+recent="${XDG_STATE_HOME:-$HOME/.local/state}/niri-arch/emoji-recent"
+mkdir -p "$(dirname "$recent")"; touch "$recent"
+
+# The last ones first, then all others
+rows="$(awk -F'\t' 'FILENAME == ARGV[1] { if ($0 != "") { order[++n] = $0; old[$0] = 1 } next }
+    { if ($1 in old) line[$1] = $0; else rest[++m] = $0 }
+    END { for (i = 1; i <= n; i++) if (order[i] in line) print line[order[i]]; for (i = 1; i <= m; i++) print rest[i] }' "$recent" "$data")"
+# The search words are there to be found, not read
+i="$(awk -F'\t' '{ gsub(/[&<>]/, "", $3); printf "%s   %s<span size=\"1\" alpha=\"1\"> %s</span>\n", $1, $2, $3 }' <<<"$rows" |
+    rofi -dmenu -i -markup-rows -p Emoji -format i -theme list -theme-str 'window{width:520px;}')" || exit 0
+[[ "$i" =~ ^[0-9]+$ ]] || exit 0
+emoji="$(sed -n "$((i + 1))p" <<<"$rows" | cut -f1)"
+[[ -n "$emoji" ]] || exit 0
+
+{ printf '%s\n' "$emoji"; grep -vxF -- "$emoji" "$recent"; } | head -n 24 >"$recent.new"; mv -f "$recent.new" "$recent"
+printf '%s' "$emoji" | wl-copy
+sleep 0.15    # until the window below has the keyboard again
+command -v wtype >/dev/null && wtype -- "$emoji"
+exit 0

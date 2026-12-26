@@ -5,7 +5,7 @@ A niri desktop for Arch Linux with Waybar, Rofi and a matching SDDM login screen
 - **Desktop Studio** (`Mod+S`): every setting of the desktop in one window
 - **SDDM Studio**: login screen theme and SDDM settings
 - **Dock:** pinned and open apps, hidden until you need it
-- **Bar popup** (click the clock): calendar, world clocks, timer, alarms, weather and status
+- **Bar popup** (click the clock): calendar, world clocks, timer, alarms, weather, status and a calculator
 
 All of them are written in Rust with GTK 4.
 
@@ -54,6 +54,10 @@ Other options: `./install.sh --help`.
 | `Print` | Screenshot |
 | `Mod+Print` | Screenshot menu |
 | `Mod+Shift+M` | Light or dark |
+| `Mod+Shift+.` | Emoji |
+| `Mod+Shift+C` | Calculator |
+| `Mod+Shift+X` | Copy text from the screen |
+| `Mod+Shift+G` | Game mode |
 | `Mod+Ctrl+D` | Dock on or off |
 | `Mod+Ctrl+T` | Bar style |
 | `Mod+Ctrl+B`, `Mod+Shift+B` | Hide or show the bar, reload it |
@@ -130,8 +134,9 @@ Wallpapers can also change by themselves, every 5 minutes to 3 hours.
 | --- | --- |
 | Connections | Network (Wi-Fi, wired, VPN), Bluetooth |
 | Screen and sound | Displays (brightness, resolution, night light), Sound (volume, balance, devices, apps), Screenshots |
-| Input | Keyboard, Mouse and touchpad, Shortcuts |
-| Look | Colors and wallpaper, Fonts and icons, Windows, Effects |
+| Input | Keyboard, Mouse and touchpad, Other pointers (TrackPoint, trackball, tablet, touchscreen), Shortcuts |
+| Look | Colors and wallpaper, Fonts and icons, Effects |
+| Windows | Windows, Workspaces, Overview (blur, corners, window switcher), Window rules |
 | Bar and menus | Waybar, Bar modules, Dock, Clock and weather, Rofi, Notifications |
 | Apps | Default apps, Startup, Terminal |
 | Accounts | Users, Login screen, Privacy |
@@ -151,6 +156,20 @@ Before saving, the app asks niri to check the result. Monitor changes go back by
 
 Pages use the standard tools: NetworkManager, BlueZ, PipeWire, systemd, CUPS and others. If one is missing, the page offers to install it.
 Tasks that need administrator rights ask in a password popup, from polkit-gnome or, if that is the one installed, polkit-kde-agent.
+
+## Small tools
+
+- **Emoji:** search by name or meaning. It is typed where the cursor is, and copied.
+- **Calculator:** also percentages (`200 + 10%`), brackets, powers, roots and `sin 30`. Old results stay in the list.
+- **Copy text from the screen:** mark an area, press `Space`, and its text is copied. For other languages, install for example `tesseract-data-hin` and set `eng+hin` in Desktop Studio under **Screenshots**.
+- **Game mode:** turns off animations, blur, shadows, notifications and the screen lock, and uses full power if the computer can switch. Turning it off restores everything.
+
+## niri settings
+
+Desktop Studio covers niri's layout, looks, animations, input devices, monitors, overview, window switcher, named workspaces, window rules, shortcuts and environment.
+**Shortcuts** has a list of everything niri can do. Every save is checked by niri first.
+
+Not in the app, but possible in `~/.config/niri/local.kdl`: layer rules, custom animation shaders, custom monitor modes, settings per monitor for the layout, gradients, and the debug options.
 
 ## Changing things
 
