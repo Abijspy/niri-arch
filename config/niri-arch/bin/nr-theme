@@ -78,6 +78,10 @@ apply() {
     render "$ROOT/templates/waybar-colors.css" "$CONF/waybar/colors.css"
     render "$ROOT/templates/rofi-colors.rasi"  "$CONF/rofi/colors.rasi"
     render "$ROOT/templates/kitty-colors.conf" "$CONF/kitty/colors.conf"
+    # For the other terminals. Their own config includes these, if the installer set it up.
+    render "$ROOT/templates/foot-colors.ini"       "$STATE/colors/foot.ini"
+    render "$ROOT/templates/alacritty-colors.toml" "$STATE/colors/alacritty.toml"
+    render "$ROOT/templates/ghostty-colors"        "$STATE/colors/ghostty"
     render "$ROOT/templates/mako-config"       "$CONF/mako/config"
     render "$ROOT/templates/swaylock-config"   "$CONF/swaylock/config"
     echo "$name" >"$STATE/theme"
@@ -85,6 +89,7 @@ apply() {
     # Reload whatever is running. niri watches its own files.
     setsid -f "$BIN/nr-bar" refresh >/dev/null 2>&1 || true
     pkill -USR1 -x kitty  2>/dev/null || true
+    pkill -USR2 -x ghostty 2>/dev/null || true
     makoctl reload >/dev/null 2>&1 || true
 
     if [[ "$keep" == 0 && -f "$ROOT/wallpapers/$name.jpg" ]]; then

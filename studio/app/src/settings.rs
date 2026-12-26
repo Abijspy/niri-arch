@@ -49,6 +49,7 @@ pub static SCHEMA: &[Setting] = &[
     s("Windows", "Layout", "preset_heights", Text, "33.333, 50, 66.667", "Heights to cycle through (%)", "Mod+Ctrl+Shift+R goes through them."),
     s("Windows", "Layout", "new_tabbed", Bool, "false", "Start new columns with tabs", "Mod+W switches a column."),
     s("Windows", "Layout", "insert_hint", Bool, "true", "Show where a dragged window will land", ""),
+    s("Windows", "Layout", "hint_color", Text, "", "Color of that hint", ""),
     s("Windows", "Layout", "strut_left", Int(-500, 1000), "0", "Free space on the left", "In pixels, on top of the gaps. The neighboring columns peek in there."),
     s("Windows", "Layout", "strut_right", Int(-500, 1000), "0", "Free space on the right", ""),
     s("Windows", "Layout", "strut_top", Int(-500, 1000), "0", "Free space at the top", ""),
@@ -58,6 +59,11 @@ pub static SCHEMA: &[Setting] = &[
     s("Windows", "Look", "ring", Int(0, 12), "2", "Focus outline width", "0 turns the outline off."),
     s("Windows", "Look", "ring_color", Text, "", "Color of the focus outline", "Like #cba6f7. Empty uses the theme."),
     s("Windows", "Look", "ring_idle", Text, "", "Color of the other outlines", "Empty uses the theme."),
+    s("Windows", "Look", "ring2_color", Text, "", "Second color of the focus outline", "Makes a gradient with the first."),
+    s("Windows", "Look", "idle2_color", Text, "", "Second color of the other outlines", ""),
+    s("Windows", "Look", "ring_angle", Int(-360, 360), "45", "Angle of the gradient", "In degrees."),
+    s("Windows", "Look", "ring_span", Choice(&["all windows together", "each window"]), "all windows together", "Spread the gradient over", ""),
+    s("Windows", "Look", "ring_blend", Choice(&["srgb", "srgb-linear", "oklab", "oklch shorter hue", "oklch longer hue", "oklch increasing hue", "oklch decreasing hue"]), "srgb", "Mix the colors in", "oklab looks most even. oklch longer hue goes through the rainbow."),
     s("Windows", "Look", "border", Int(0, 20), "0", "Border width", "A border takes space inside the window, the outline doesn't. 0 turns it off."),
     s("Windows", "Look", "inactive_opacity", Int(30, 100), "100", "Opacity of unfocused windows (%)", ""),
     s("Windows", "Shadows", "shadow", Bool, "true", "Shadows", ""),
@@ -71,6 +77,8 @@ pub static SCHEMA: &[Setting] = &[
     s("Windows", "Tab bar", "tabs_side", Choice(&["left", "right", "top", "bottom"]), "top", "Side of the tab bar", ""),
     s("Windows", "Tab bar", "tabs_single", Bool, "true", "Hide it for a single tab", ""),
     s("Windows", "Tab bar", "tabs_inside", Bool, "true", "Keep it inside the column", "The windows get a bit smaller."),
+    s("Windows", "Tab bar", "tabs_color", Text, "", "Color of the open tab", ""),
+    s("Windows", "Tab bar", "tabs_idle_color", Text, "", "Color of the other tabs", ""),
     s("Windows", "Tab bar", "tabs_width", Int(1, 40), "4", "Tab bar thickness", ""),
     s("Windows", "Tab bar", "tabs_length", Int(5, 100), "40", "Tab bar length (%)", ""),
     s("Windows", "Tab bar", "tabs_gap", Int(-50, 50), "6", "Distance from the window", ""),
@@ -102,6 +110,7 @@ pub static SCHEMA: &[Setting] = &[
     s("Effects", "Blur", "blur_offset", Int(0, 200), "35", "Blur spread", "Too high for the strength shows a pattern."),
     s("Effects", "Blur", "blur_noise", Int(0, 50), "2", "Grain (%)", "Hides stripes in smooth colors."),
     s("Effects", "Blur", "blur_color", Int(0, 400), "140", "Color strength behind the blur (%)", "100 leaves the colors alone."),
+    s("Effects", "Blur", "blur_terminals", Bool, "true", "Blur behind terminals", "Only shows while the terminal is see-through."),
     s("Effects", "Motion", "animations", Bool, "true", "Animations", ""),
     s("Effects", "Motion", "speed", Int(25, 400), "100", "Animation speed (%)", "200 is twice as fast."),
     s("Effects", "Motion", "anim_feel", Choice(&["smooth", "crisp", "bouncy", "calm"]), "smooth", "Feel", ""),
@@ -115,10 +124,21 @@ pub static SCHEMA: &[Setting] = &[
     s("Effects", "Animate", "anim_switcher", Bool, "true", "Closing the window switcher", ""),
     s("Effects", "Animate", "anim_shot", Bool, "true", "Opening the screenshot tool", ""),
     s("Effects", "Animate", "anim_notice", Bool, "true", "niri's own messages", ""),
+    s("Effects", "Windows open and close", "anim_open_look", Choice(&["fade and grow", "rise", "dissolve", "unroll", "own file"]), "fade and grow", "Opening", ""),
+    s("Effects", "Windows open and close", "anim_open_ms", Int(10, 3000), "180", "Opening takes (ms)", ""),
+    s("Effects", "Windows open and close", "anim_open_curve", Choice(&["linear", "ease-out-quad", "ease-out-cubic", "ease-out-expo"]), "ease-out-expo", "Pace of opening", ""),
+    s("Effects", "Windows open and close", "anim_open_file", Text, "", "Own shader for opening", "A GLSL file with a function open_color."),
+    s("Effects", "Windows open and close", "anim_close_look", Choice(&["fade and shrink", "fall", "dissolve", "roll up", "own file"]), "fade and shrink", "Closing", ""),
+    s("Effects", "Windows open and close", "anim_close_ms", Int(10, 3000), "140", "Closing takes (ms)", ""),
+    s("Effects", "Windows open and close", "anim_close_curve", Choice(&["linear", "ease-out-quad", "ease-out-cubic", "ease-out-expo"]), "ease-out-quad", "Pace of closing", ""),
+    s("Effects", "Windows open and close", "anim_close_file", Text, "", "Own shader for closing", "A GLSL file with a function close_color."),
+    s("Effects", "Windows open and close", "anim_resize_look", Choice(&["stretch", "own file"]), "stretch", "Changing size", ""),
+    s("Effects", "Windows open and close", "anim_resize_file", Text, "", "Own shader for changing size", "A GLSL file with a function resize_color."),
     s("Keyboard", "Layout", "layouts", Text, "", "Layouts", "Codes separated by commas, for example us,in. Empty uses the system layout. Mod+Alt+Space switches."),
     s("Keyboard", "Layout", "variants", Text, "", "Layout variants", "One per layout, separated by commas. For example “,hin-wx”."),
     s("Keyboard", "Layout", "xkb_options", Text, "", "Keyboard options", "For example caps:escape."),
     s("Keyboard", "Layout", "kb_model", Text, "", "Keyboard model", "Only for unusual keyboards, for example macbook79."),
+    s("Keyboard", "Layout", "kb_file", Text, "", "Own XKB file", "A full path to a keymap. It replaces the settings above."),
     s("Keyboard", "Layout", "kb_track", Choice(&["everywhere", "each window"]), "everywhere", "Remember the layout for", ""),
     s("Keyboard", "Shortcuts", "mod_key", Choice(&["Super", "Alt", "Ctrl", "Shift"]), "Super", "The Mod key", "Used by all shortcuts. Super is the Windows key."),
     s("Keyboard", "Shortcuts", "keys_at_login", Bool, "false", "Show the list of shortcuts after login", ""),
@@ -134,6 +154,7 @@ pub static SCHEMA: &[Setting] = &[
     s("Mouse and touchpad", "Touchpad", "tp_click", Choice(&["automatic", "by finger count", "by area"]), "automatic", "Right and middle click", "By finger count: two fingers for right, three for middle."),
     s("Mouse and touchpad", "Touchpad", "tp_tapmap", Choice(&["right, middle", "middle, right"]), "right, middle", "Tapping with two and three fingers", ""),
     s("Mouse and touchpad", "Touchpad", "tp_factor", Int(5, 1000), "100", "Touchpad scroll speed (%)", ""),
+    s("Mouse and touchpad", "Touchpad", "tp_sideways", Int(5, 1000), "100", "Touchpad scroll speed sideways (%)", ""),
     s("Mouse and touchpad", "Touchpad", "tp_external", Bool, "false", "Turn it off while a mouse is connected", ""),
     s("Mouse and touchpad", "Touchpad", "tp_off", Bool, "false", "Turn the touchpad off", "Keep a mouse at hand."),
     s("Mouse and touchpad", "Touchpad", "tp_natural", Bool, "true", "Natural scrolling (touchpad)", ""),
@@ -150,6 +171,7 @@ pub static SCHEMA: &[Setting] = &[
     s("Mouse and touchpad", "Mouse", "mouse_left", Bool, "false", "Left-handed (mouse)", "Swaps the left and right button."),
     s("Mouse and touchpad", "Mouse", "mouse_middle", Bool, "false", "Left and right together make a middle click (mouse)", ""),
     s("Mouse and touchpad", "Mouse", "mouse_factor", Int(5, 1000), "100", "Wheel speed (%)", ""),
+    s("Mouse and touchpad", "Mouse", "mouse_sideways", Int(5, 1000), "100", "Wheel speed sideways (%)", ""),
     s("Mouse and touchpad", "Mouse", "mouse_scroll", Choice(&["wheel", "holding a button"]), "wheel", "Scroll (mouse) by", ""),
     s("Mouse and touchpad", "Mouse", "mouse_button", Choice(&["middle", "right", "back", "forward", "side", "extra"]), "middle", "Button to hold for scrolling (mouse)", "Only when scrolling by holding a button."),
     s("Mouse and touchpad", "Mouse", "mouse_lock", Bool, "false", "Click that button instead of holding it (mouse)", ""),
@@ -181,9 +203,11 @@ pub static SCHEMA: &[Setting] = &[
     s("Other pointers", "Trackball", "ball_lock", Bool, "false", "Click that button instead of holding it (trackball)", ""),
     s("Other pointers", "Trackball", "ball_off", Bool, "false", "Turn it off (trackball)", ""),
     s("Other pointers", "Drawing tablet", "pen_map", Text, "", "Draws on the monitor", "A name like DP-1, or “focused”. Empty covers all monitors."),
+    s("Other pointers", "Drawing tablet", "pen_matrix", Text, "", "Calibration (tablet)", "Six numbers, as for libinput."),
     s("Other pointers", "Drawing tablet", "pen_left", Bool, "false", "Left-handed (tablet)", "Turns the tablet around."),
     s("Other pointers", "Drawing tablet", "pen_off", Bool, "false", "Turn it off (tablet)", ""),
     s("Other pointers", "Touchscreen", "touch_map", Text, "", "Belongs to the monitor", "A name like eDP-1. Empty lets niri choose."),
+    s("Other pointers", "Touchscreen", "touch_matrix", Text, "", "Calibration (touchscreen)", "Six numbers, as for libinput."),
     s("Other pointers", "Touchscreen", "touch_off", Bool, "false", "Turn it off (touchscreen)", ""),
     s("Power", "When you step away", "lock_after", Int(0, 600), "5", "Lock the screen after (minutes)", "0 means never."),
     s("Power", "When you step away", "screen_off_after", Int(0, 600), "6", "Turn the screen off after (minutes)", "0 means never."),
@@ -195,7 +219,29 @@ pub static SCHEMA: &[Setting] = &[
     s("Power", "Run a command", "tablet_on", Text, "", "When it turns into a tablet", "For computers that fold over."),
     s("Power", "Run a command", "tablet_off", Text, "", "When it turns back into a laptop", ""),
     s("Startup", "Desktop", "x11", Bool, "true", "Run older apps made for X11", "Needs a new login."),
+    s("Startup", "Desktop", "x11_path", Text, "", "Program for X11 apps", "Empty uses xwayland-satellite."),
     s("Startup", "Desktop", "config_notice", Bool, "true", "Tell me about mistakes in niri's config", ""),
+    s("Advanced", "Windows and lid", "keep_laptop_panel_on_when_lid_is_closed", Bool, "false", "Keep the laptop screen on when the lid closes", ""),
+    s("Advanced", "Windows and lid", "honor_xdg_activation_with_invalid_serial", Bool, "false", "Let apps come to the front more freely", "Helps when clicking a notification doesn't open its app."),
+    s("Advanced", "Windows and lid", "strict_new_window_focus_policy", Bool, "false", "Only focus new windows that ask properly", "Stops windows from popping up in front while you type."),
+    s("Advanced", "Windows and lid", "deactivate_unfocused_windows", Bool, "false", "Tell apps when they lose the focus", "Fixes blurry or paused Chromium and Electron apps."),
+    s("Advanced", "Graphics problems", "disable_cursor_plane", Bool, "false", "Draw the pointer with everything else", "For a flickering or missing pointer."),
+    s("Advanced", "Graphics problems", "disable_direct_scanout", Bool, "false", "Don't show fullscreen windows directly", "For flicker in fullscreen."),
+    s("Advanced", "Graphics problems", "enable_overlay_planes", Bool, "false", "Use overlay planes", "Can save power, or cause dropped frames."),
+    s("Advanced", "Graphics problems", "restrict_primary_scanout_to_matching_format", Bool, "false", "Be strict about picture formats", "For a fullscreen window in wrong colors or slow."),
+    s("Advanced", "Graphics problems", "keep_max_bpc_unchanged", Bool, "false", "Leave the color depth of the monitor alone", "For a monitor that stays black."),
+    s("Advanced", "Graphics problems", "wait_for_frame_completion_before_queueing", Bool, "false", "Wait for each picture to be finished", "For stutter on some NVIDIA cards."),
+    s("Advanced", "Graphics problems", "emulate_zero_presentation_time", Bool, "false", "Ignore the driver's timing", "For drivers that report wrong times."),
+    s("Advanced", "Graphics problems", "skip_cursor_only_updates_during_vrr", Bool, "false", "Pointer doesn't raise the refresh rate", "With variable refresh rate."),
+    s("Advanced", "Graphics problems", "disable_resize_throttling", Bool, "false", "Send every step of a resize to the app", ""),
+    s("Advanced", "Graphics problems", "disable_transactions", Bool, "false", "Don't resize neighboring windows in step", ""),
+    s("Advanced", "Graphics problems", "disable_monitor_names", Bool, "false", "Ignore make and model of monitors", "For two monitors with the same serial number."),
+    s("Advanced", "Graphics problems", "force_disable_connectors_on_resume", Bool, "false", "Restart the monitors after sleep", "For a black screen after waking up."),
+    s("Advanced", "Screen sharing", "force_pipewire_invalid_modifier", Bool, "false", "Use the simplest format for screen sharing", "For a black picture in calls."),
+    s("Advanced", "Screen sharing", "dbus_interfaces_in_non_session_instances", Bool, "false", "Offer screen sharing in a nested niri", "For developers."),
+    s("Advanced", "Screen sharing", "preview_render", Choice(&["off", "as in screen sharing", "as in screenshots"]), "off", "Show what others would see", "To check which windows are hidden."),
+    s("Advanced", "Graphics card", "render_device", Text, "", "Draw with this card", "Like /dev/dri/renderD129. Needs a new login."),
+    s("Advanced", "Graphics card", "ignored_devices", Text, "", "Leave these cards alone", "Paths separated by commas. Needs a new login."),
     s("Displays", "Night light", "night_light", Bool, "false", "Warmer colors at night", ""),
     s("Displays", "Night light", "night_temp", Int(1500, 6400), "4000", "Color temperature", "Lower is warmer. Daylight is 6500."),
     s("Displays", "Night light", "night_start", Text, "20:00", "Night light from", ""),
@@ -360,6 +406,15 @@ pub struct Screen {
     pub vrr_always: bool,
     pub off: bool,
     pub focus: bool,
+    /// A mode the monitor doesn't offer, and a full modeline
+    pub custom: String,
+    pub modeline: String,
+    /// Different from the other monitors. Empty: the same
+    pub gaps: String,
+    pub width: String,
+    pub center: String,
+    pub backdrop: String,
+    pub corners: String,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -373,6 +428,8 @@ pub struct Data {
     pub startup: Vec<String>,
     pub rules: Vec<compositor::Rule>,
     pub spaces: Vec<compositor::Space>,
+    pub panels: Vec<compositor::Panel>,
+    pub blur_apps: Vec<compositor::BlurApp>,
     /// Environment variables
     pub env: Vec<(String, String)>,
     /// Apps pinned to the bar
@@ -467,6 +524,13 @@ pub(crate) fn section(out: &mut Vec<String>, name: &str, rows: Vec<String>) {
     }
 }
 
+fn column_part(name: &str) -> &'static str {
+    match name { "one third" => "0.33333", "two thirds" => "0.66667", "full" => "1.0", _ => "0.5" }
+}
+fn column_center(name: &str) -> &'static str {
+    match name { "never" => "never", "always" => "always", _ => "on-overflow" }
+}
+
 pub fn niri(d: &Data) -> Res<String> {
     let mut out = vec!["// Written by Desktop Studio. Your own settings belong in local.kdl, which wins over this file.".to_owned()];
     let set = |k: &str| d.values.contains_key(k);
@@ -476,11 +540,11 @@ pub fn niri(d: &Data) -> Res<String> {
         rows.push(format!("gaps {}", d.number("gaps")?));
     }
     if set("column_width") {
-        let part = match d.get("column_width") { "one third" => "0.33333", "two thirds" => "0.66667", "full" => "1.0", _ => "0.5" };
+        let part = column_part(d.get("column_width"));
         rows.push(format!("default-column-width {{ proportion {part}; }}"));
     }
     if set("center") {
-        rows.push(format!("center-focused-column \"{}\"", match d.get("center") { "never" => "never", "always" => "always", _ => "on-overflow" }));
+        rows.push(format!("center-focused-column \"{}\"", column_center(d.get("center"))));
     }
     if set("center_single") {
         rows.push(flag("always-center-single-column", d.on("center_single")));
@@ -567,7 +631,11 @@ pub fn niri(d: &Data) -> Res<String> {
 
     for (name, screen) in &d.outputs {
         let mut rows = vec![];
-        if !screen.mode.is_empty() {
+        if !screen.modeline.trim().is_empty() {
+            rows.push(compositor::modeline(&screen.modeline)?);
+        } else if !screen.custom.trim().is_empty() {
+            rows.push(compositor::custom_mode(&screen.custom)?);
+        } else if !screen.mode.is_empty() {
             rows.push(format!("mode {}", q(&screen.mode)?));
         }
         if !screen.scale.is_empty() {
@@ -587,6 +655,28 @@ pub fn niri(d: &Data) -> Res<String> {
         }
         if screen.off {
             rows.push("off".into());
+        }
+        let mut own = vec![];
+        if !screen.gaps.trim().is_empty() {
+            own.push(format!("gaps {};", screen.gaps.trim().parse::<u16>().map_err(|_| "The gap for a monitor must be a number.")?));
+        }
+        if !screen.width.is_empty() {
+            own.push(format!("default-column-width {{ proportion {}; }};", column_part(&screen.width)));
+        }
+        if !screen.center.is_empty() {
+            own.push(format!("center-focused-column \"{}\";", column_center(&screen.center)));
+        }
+        if !own.is_empty() {
+            rows.push(format!("layout {{ {} }}", own.join(" ")));
+        }
+        if !screen.backdrop.trim().is_empty() {
+            if !is_color(screen.backdrop.trim()) {
+                return Err(format!("“{}” isn't a color. Write it like #1e1e2e.", screen.backdrop.trim()));
+            }
+            rows.push(format!("backdrop-color \"{}\"", screen.backdrop.trim()));
+        }
+        if !screen.corners.is_empty() {
+            rows.push(format!("hot-corners {{ {}; }}", screen.corners));
         }
         section(&mut out, &format!("output {}", q(name)?), rows);
     }
@@ -1086,6 +1176,14 @@ pub fn open_windows() -> Vec<(String, String)> {
     out.dedup();
     out
 }
+/// The same for bars, menus and other panels
+pub fn open_panels() -> Vec<(String, String)> {
+    let all: Value = serde_json::from_str(&quiet(&["niri", "msg", "--json", "layers"])).unwrap_or_default();
+    let mut out: Vec<(String, String)> = all.as_array().into_iter().flatten().filter_map(|l| l["namespace"].as_str()).filter(|n| !n.is_empty()).map(|n| (n.to_owned(), n.to_owned())).collect();
+    out.sort();
+    out.dedup();
+    out
+}
 pub fn shipped_binds() -> Vec<(String, String)> {
     let text = fs::read_to_string(config_dir().join("niri/binds.kdl")).unwrap_or_default();
     let title = Regex::new(r#"hotkey-overlay-title="([^"]*)""#).unwrap();
@@ -1168,7 +1266,7 @@ mod tests {
             Font => vec!["We\"ird \\ Font".into()],
             Cursor => vec!["Bibata".into()],
             Style => STYLES.iter().map(|s| s.0.into()).collect(),
-            Text => vec![match s.key { "clock" => "%H:%M", "night_start" | "night_end" => "9:30", "shot_folder" => "~/My \"100%\" shots/", "layouts" => "us,in", "ocr_lang" => "eng+chi_sim", "preset_widths" | "preset_heights" => "25, 50%, 100", "ring_color" | "ring_idle" | "ov_color" => "#a1b2c3", _ => "a.b, c" }.into()],
+            Text => vec![match s.key { "clock" => "%H:%M", "night_start" | "night_end" => "9:30", "shot_folder" => "~/My \"100%\" shots/", "layouts" => "us,in", "ocr_lang" => "eng+chi_sim", "preset_widths" | "preset_heights" => "25, 50%, 100", k if k.ends_with("_color") || k == "ring_idle" => "#a1b2c3", "pen_matrix" | "touch_matrix" => "1 0, 0 0 1.5 0", _ => "a.b, c" }.into()],
         }
     }
 
@@ -1191,24 +1289,45 @@ mod tests {
             serde_json::from_str::<Value>(&made[1].1).unwrap();
         };
         let mut all = Data::default();
+        let shader = TempFolder::new().unwrap();
+        for what in ["open", "close", "resize"] {
+            let file = shader.0.join(format!("{what}.frag"));
+            fs::write(&file, format!("vec4 {what}_color(vec3 a, vec3 b) {{ return vec4(0.0); }} // \"# \"")).unwrap();
+            let (look, path) = (format!("anim_{what}_look"), format!("anim_{what}_file"));
+            check(&with(&[(&look, "own file"), (&path, &file.to_string_lossy())]), what);
+            assert!(niri(&with(&[(&look, "own file"), (&path, "/etc/hostname")])).is_err() && niri(&with(&[(&look, "own file")])).is_err());
+        }
         for s in SCHEMA {
-            for value in others(s) {
+            for value in others(s).into_iter().filter(|v| v != "own file") {
+                let first = [("ring2_color", "ring_color"), ("idle2_color", "ring_idle")].iter().find(|x| x.0 == s.key);
+                if let Some((_, first)) = first {
+                    assert!(niri(&with(&[(s.key, &value)])).is_err());
+                    check(&with(&[(s.key, &value), (first, "#000000"), ("border", "3")]), s.key);
+                    all.values.insert(s.key.into(), value);
+                    continue;
+                }
                 check(&with(&[(s.key, &value)]), &format!("{}={value}", s.key));
                 all.values.insert(s.key.into(), value);
             }
         }
-        all.outputs.insert("eDP-1".into(), Screen { mode: "1920x1080@60.000".into(), scale: "1.25".into(), transform: "90".into(), position: Some((-100, 0)), vrr: true, vrr_always: true, off: true, focus: true });
-        use compositor::{Rule, Space, HIDE, OPEN, PLACES};
+        all.outputs.insert("eDP-1".into(), Screen { mode: "1920x1080@60.000".into(), scale: "1.25".into(), transform: "90".into(), position: Some((-100, 0)), vrr: true, vrr_always: true, off: true, focus: true, custom: "1920x1080@75".into(), gaps: "4".into(), width: "full".into(), center: "always".into(), backdrop: "#112233".into(), corners: "off".into(), ..Default::default() });
+        all.outputs.insert("DP-9".into(), Screen { modeline: "173.00 1920 2048 2248 2576 1080 1083 1088 1120 -hsync +vsync".into(), corners: "top-right; bottom-left".into(), ..Default::default() });
+        use compositor::{BlurApp, Panel, Rule, Space, HIDE, ONLY, OPEN, PLACES, THROUGH};
         all.env = vec![("MY_VAR".into(), "a \"b\"".into()), ("GONE".into(), String::new())];
         all.spaces = vec![Space { name: "web \"1\"".into(), monitor: "DP-1".into() }, Space { name: "chat".into(), ..Default::default() }];
         let full = |i: usize, yes: &str| Rule {
             app: "org.a+b".into(), title: "x (y)".into(), open: OPEN[i % OPEN.len()].0.into(), place: PLACES[i % PLACES.len()].0.into(), hide: HIDE[i % HIDE.len()].0.into(),
             focus: yes.into(), blur: yes.into(), shadow: yes.into(), outline: yes.into(), tabs: yes.into(), vrr: yes.into(), workspace: "chat".into(), monitor: "DP-1".into(),
             width: "60".into(), height: "50".into(), min_width: "100".into(), max_width: "900".into(), min_height: "100".into(), max_height: "900".into(), opacity: "90".into(), radius: "4".into(), scroll: "150".into(),
+            not_title: "y".into(), only: ONLY[i % ONLY.len()].0.into(), through: THROUGH[i % 3].0.into(), grain: "5".into(), color: "150".into(), clip: yes.into(), square: yes.into(), sway: yes.into(),
         };
-        all.rules = (0..9).map(|i| full(i, if i % 2 == 0 { "yes" } else { "no" })).collect();
+        let panel = |yes: &str, i: usize| Panel { name: "my.bar".into(), opacity: "50".into(), radius: "3".into(), blur: yes.into(), through: THROUGH[i].0.into(), shadow: yes.into(), backdrop: yes.into(), sway: yes.into(), hide: HIDE[i].0.into() };
+        all.panels = vec![panel("yes", 0), panel("no", 1), panel("", 2)];
+        all.blur_apps = vec![BlurApp { app: "org.a+b".into(), all: true, ..Default::default() }, BlurApp { app: "firefox".into(), opacity: 500, ..Default::default() }];
+        all.rules = (0..16).map(|i| full(i, if i % 2 == 0 { "yes" } else { "no" })).collect();
         all.rules.push(Rule { app: "only".into(), ..Default::default() });
-        check(&Data { rules: all.rules.clone(), spaces: all.spaces.clone(), env: all.env.clone(), ..Default::default() }, "rules, workspaces and variables");
+        check(&Data { rules: all.rules.clone(), spaces: all.spaces.clone(), env: all.env.clone(), panels: all.panels.clone(), blur_apps: all.blur_apps.clone(), ..Default::default() }, "rules, workspaces and variables");
+        assert!(niri(&Data { panels: vec![Panel { opacity: "50".into(), ..Default::default() }], ..Default::default() }).is_err());
         all.binds = vec![("Mod+T".into(), "notify-send \"hi \\ there\"".into()), ("Mod+Shift+F5".into(), "x".into())];
         all.startup = vec!["a 'b'".into()];
         check(&all, "everything at once");

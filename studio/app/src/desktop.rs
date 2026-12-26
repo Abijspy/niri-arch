@@ -21,11 +21,11 @@ const GROUPS: Groups = &[
     group("Screen and sound", "video-display-symbolic", &["Displays", "Sound", "Screenshots"]),
     group("Input", "input-keyboard-symbolic", &["Keyboard", "Mouse and touchpad", "Other pointers", "Shortcuts"]),
     group("Look", "applications-graphics-symbolic", &["Colors", "Fonts and icons", "Effects"]),
-    group("Windows", "window-new-symbolic", &["Windows", "Workspaces", "Overview", "Window rules"]),
+    group("Windows", "window-new-symbolic", &["Windows", "Workspaces", "Overview", "Window rules", "Panel rules"]),
     group("Bar and menus", "view-more-symbolic", &["Waybar", "Bar modules", "Dock", "Clock and weather", "Rofi", "Notifications"]),
     group("Apps", "view-app-grid-symbolic", &["Default apps", "Startup", "Terminal"]),
     group("Accounts", "avatar-default-symbolic", &["Users", "Login screen", "Privacy"]),
-    group("System", "emblem-system-symbolic", &["Power", "Storage", "Updates", "Printers", "Date and time", "Language", "Accessibility"]),
+    group("System", "emblem-system-symbolic", &["Power", "Storage", "Updates", "Printers", "Date and time", "Language", "Accessibility", "Advanced"]),
     group("About", "help-about-symbolic", &["About"]),
 ];
 
@@ -97,7 +97,8 @@ pub fn usual_apps() -> Vec<settings::Link> {
     let all = gio::AppInfo::all();
     let named = |id: &str| all.iter().find(|a| a.id().is_some_and(|x| x == id)).cloned();
     let mut out: Vec<settings::Link> = vec![];
-    for app in [named("kitty.desktop"), gio::AppInfo::default_for_type("inode/directory", false), gio::AppInfo::default_for_type("x-scheme-handler/https", false), named(&format!("{APP_ID}.desktop"))] {
+    let terminal = named(&crate::system::default_terminal()).or(named("kitty.desktop"));
+    for app in [terminal, gio::AppInfo::default_for_type("inode/directory", false), gio::AppInfo::default_for_type("x-scheme-handler/https", false), named(&format!("{APP_ID}.desktop"))] {
         if let Some(app) = app.filter(|a| a.id().is_some() && !out.iter().any(|l| a.id().is_some_and(|x| x == l.app.as_str()))) {
             out.push(app_link(&app));
         }
@@ -307,6 +308,15 @@ impl App {
             Kind::Bool => switch(now == "true", move |on| set(if on { "true" } else { "false" })).upcast(),
             Kind::Int(low, high) => spin(now.parse().unwrap_or(low), low, high, move |n| set(&n.to_string())).upcast(),
             Kind::Text if s.key.ends_with("_color") || s.key == "ring_idle" => self.color_or_theme(&now, set).upcast(),
+            Kind::Text if s.key.starts_with("anim_") => {
+                let field = entry(&now, "None", 220, set);
+                let (me, f) = (self.clone(), field.clone());
+                let pick = button("Choose…", move || {
+                    let f = f.clone();
+                    choose_file(&me.ui.window, "Choose a shader", "Shaders", &["frag", "glsl", "txt"], &home(), move |path| f.set_text(&path.to_string_lossy()));
+                });
+                beside(&[field.upcast_ref(), pick.upcast_ref()]).upcast()
+            }
             Kind::Text => entry(&now, "", 300, set).upcast(),
             Kind::Font => font(&now, false, set).upcast(),
             Kind::Cursor => menu(&same(settings::cursor_themes()), &now, set).upcast(),
@@ -323,6 +333,9 @@ impl App {
         let mut group = "";
         for s in SCHEMA.iter().filter(|s| s.page == name) {
             if s.group != group {
+                if name == "Effects" && group == "Blur" {
+                    self.blur_apps(&column);
+                }
                 column.append(&heading(s.group));
                 group = s.group;
             }
@@ -340,6 +353,7 @@ impl App {
         match name {
             "Workspaces" => self.spaces(&column),
             "Window rules" => self.rules(&column),
+            "Panel rules" => self.panels(&column),
             "Startup" => self.variables(&column),
             _ => {}
         }
@@ -411,8 +425,97 @@ impl App {
             me.redraw_soon();
         }).upcast_ref()]));
     }
+    /// Apps that get see-through and blurred
+    fn blur_apps(self: &Rc<Self>, column: &gtk::Box) {
+        column.append(&heading("Blur for single apps"));
+        column.append(&label("Blur only shows through a see-through window, so the whole window gets an opacity, including its text and pictures. Around 90 reads well.", "hint"));
+        let chosen = self.data.borrow().blur_apps.clone();
+        for (i, b) in chosen.iter().enumerate() {
+            let (a, c, e) = (self.clone(), self.clone(), self.clone());
+            let see = spin(b.opacity, 20, 100, move |n| a.change(|d| d.blur_apps[i].opacity = n));
+            see.set_tooltip_text(Some("Opacity (%)"));
+            let through: Vec<(String, String)> = [("wall", "Shows the wallpaper"), ("all", "Shows everything behind")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+            let all = menu(&through, if b.all { "all" } else { "wall" }, move |v| c.change(|d| d.blur_apps[i].all = v == "all"));
+            let remove: Box<dyn Fn()> = Box::new(move || {
+                e.change(|d| drop(d.blur_apps.remove(i)));
+                e.redraw_soon();
+            });
+            let name = if b.name.is_empty() { &b.app } else { &b.name };
+            column.append(&row_with(name, &beside(&[see.upcast_ref(), all.upcast_ref()]), Extra { hint: &b.app, end: Some(("Remove", remove)), ..Default::default() }));
+        }
+        // What is open now comes first: its ID is certain
+        let mut apps = settings::open_windows();
+        for a in &mut apps {
+            a.1 = format!("{} (open)", a.0);
+        }
+        let mut more: Vec<(String, String)> = gio::AppInfo::all().iter().filter(|a| a.should_show()).filter_map(|a| {
+            let class = a.downcast_ref::<gio::DesktopAppInfo>().and_then(|d| d.startup_wm_class()).map(String::from);
+            Some((class.unwrap_or(a.id()?.trim_end_matches(".desktop").to_owned()), a.display_name().to_string()))
+        }).collect();
+        more.sort_by_key(|a| a.1.to_lowercase());
+        apps.extend(more);
+        let mut seen: Vec<String> = chosen.iter().map(|b| b.app.to_lowercase()).collect();
+        apps.retain(|a| {
+            let id = a.0.to_lowercase();
+            !seen.contains(&id) && { seen.push(id); true }
+        });
+        apps.insert(0, (String::new(), "Add an app…".into()));
+        let (me, names) = (self.clone(), apps.clone());
+        let add = menu(&apps, "", move |v| if !v.is_empty() {
+            let name = names.iter().find(|n| n.0 == v).map(|n| n.1.trim_end_matches(" (open)").to_owned()).unwrap_or_default();
+            me.change(|d| d.blur_apps.push(crate::compositor::BlurApp { app: v.into(), name, ..Default::default() }));
+            me.redraw_soon();
+        });
+        column.append(&below(&[add.upcast_ref()]));
+    }
+    fn panels(self: &Rc<Self>, column: &gtk::Box) {
+        use crate::compositor::{Panel, HIDE, THROUGH, YES_NO};
+        let pairs = |list: &[(&str, &str)]| list.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        let open = settings::open_panels();
+        let panels = self.data.borrow().panels.clone();
+        column.append(&label("For everything that isn't a window: bars, menus, notifications, docks and wallpapers. The bar and Rofi have easier settings under Bar and menus.", "hint"));
+        for (i, r) in panels.iter().enumerate() {
+            column.append(&heading(if r.name.is_empty() { "New panel rule" } else { &r.name }));
+            let text = |title: &str, now: &str, hint: &str, set: fn(&mut Panel, String)| {
+                let me = self.clone();
+                column.append(&row(title, &entry(now, hint, 200, move |t| me.change(|d| set(&mut d.panels[i], t.to_owned()))), ""));
+            };
+            let pick = |title: &str, now: &str, list: Vec<(String, String)>, help: &str, set: fn(&mut Panel, String)| {
+                let me = self.clone();
+                column.append(&row(title, &menu(&list, now, move |v| me.change(|d| set(&mut d.panels[i], v.to_owned()))), help));
+            };
+            let me = self.clone();
+            let name = entry(&r.name, "Name", 200, move |t| me.change(|d| d.panels[i].name = t.into()));
+            let mut list = open.clone();
+            list.insert(0, (String::new(), "Open panels…".into()));
+            let me = self.clone();
+            let choose = menu(&list, "", move |v| if !v.is_empty() {
+                me.change(|d| d.panels[i].name = v.into());
+                me.redraw_soon();
+            });
+            column.append(&row("Panel", &beside(&[name.upcast_ref(), choose.upcast_ref()]), "niri calls this the namespace."));
+            text("Opacity (%)", &r.opacity, "As usual", |r, t| r.opacity = t);
+            text("Corner radius", &r.radius, "As usual", |r, t| r.radius = t);
+            pick("Blur behind it", &r.blur, pairs(YES_NO), "Only shows if it is see-through.", |r, t| r.blur = t);
+            pick("Show through it", &r.through, pairs(THROUGH), "", |r, t| r.through = t);
+            pick("Shadow", &r.shadow, pairs(YES_NO), "", |r, t| r.shadow = t);
+            pick("Put it behind the workspaces", &r.backdrop, pairs(YES_NO), "For wallpapers: they then show in the overview.", |r, t| r.backdrop = t);
+            pick("Sway gently", &r.sway, pairs(YES_NO), "For fun.", |r, t| r.sway = t);
+            pick("Hide it", &r.hide, pairs(HIDE), "", |r, t| r.hide = t);
+            let me = self.clone();
+            column.append(&below(&[button("Remove this rule", move || {
+                me.change(|d| drop(d.panels.remove(i)));
+                me.redraw_soon();
+            }).upcast_ref()]));
+        }
+        let me = self.clone();
+        column.append(&below(&[button("Add panel rule", move || {
+            me.change(|d| d.panels.push(Default::default()));
+            me.redraw_soon();
+        }).upcast_ref()]));
+    }
     fn rules(self: &Rc<Self>, column: &gtk::Box) {
-        use crate::compositor::{Rule, HIDE, OPEN, PLACES, YES_NO};
+        use crate::compositor::{Rule, HIDE, ONLY, OPEN, PLACES, THROUGH, YES_NO};
         let pairs = |list: &[(&str, &str)]| list.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
         let open: Vec<(String, String)> = settings::open_windows();
         let monitors = self.monitor_names();
@@ -423,7 +526,7 @@ impl App {
         for (i, r) in rules.iter().enumerate() {
             let name = open.iter().find(|w| w.0 == r.app).map(|w| w.1.clone()).unwrap_or(if r.app.is_empty() { r.title.clone() } else { r.app.clone() });
             let name = if name.is_empty() { format!("Rule {}", i + 1) } else { name };
-            let count = [&r.open, &r.focus, &r.place, &r.workspace, &r.monitor, &r.width, &r.height, &r.min_width, &r.max_width, &r.min_height, &r.max_height, &r.opacity, &r.radius, &r.scroll, &r.blur, &r.shadow, &r.outline, &r.tabs, &r.vrr, &r.hide].iter().filter(|t| !t.is_empty()).count();
+            let count = [&r.open, &r.focus, &r.place, &r.workspace, &r.monitor, &r.width, &r.height, &r.min_width, &r.max_width, &r.min_height, &r.max_height, &r.opacity, &r.radius, &r.scroll, &r.blur, &r.shadow, &r.outline, &r.tabs, &r.vrr, &r.hide, &r.through, &r.grain, &r.color, &r.clip, &r.square, &r.sway].iter().filter(|t| !t.is_empty()).count();
             let inside = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).margin_top(8).build();
             let part = gtk::Expander::builder().label(match count { 0 => format!("{name}: nothing yet"), 1 => format!("{name}: 1 change"), n => format!("{name}: {n} changes") }).child(&inside).expanded(i + 1 == rules.len() && count == 0 || *self.held.borrow() == format!("rule{i}")).build();
             let me = self.clone();
@@ -448,6 +551,8 @@ impl App {
             });
             inside.append(&row("App", &beside(&[id.upcast_ref(), choose.upcast_ref()]), "Leave it empty to go by the title only."));
             text("Title contains", &r.title, "Any title", "", |r, t| r.title = t);
+            text("But not if it contains", &r.not_title, "Nothing", "", |r, t| r.not_title = t);
+            pick("When", &r.only, ONLY.iter().map(|o| (o.0.to_owned(), o.1.to_owned())).collect(), "Only for looks: opening happens before any of these.", |r, t| r.only = t);
             pick("Open it", &r.open, pairs(OPEN), "", |r, t| r.open = t);
             pick("Position when floating", &r.place, pairs(PLACES), "", |r, t| r.place = t);
             let mut spaces: Vec<(String, String)> = self.data.borrow().spaces.iter().filter(|s| !s.name.trim().is_empty()).map(|s| (s.name.clone(), s.name.clone())).collect();
@@ -471,11 +576,17 @@ impl App {
             text("Opacity (%)", &r.opacity, "As usual", "", |r, t| r.opacity = t);
             text("Corner radius", &r.radius, "As usual", "", |r, t| r.radius = t);
             pick("Blur behind it", &r.blur, pairs(YES_NO), "Only shows if the window is see-through.", |r, t| r.blur = t);
+            pick("Show through it", &r.through, pairs(THROUGH), "", |r, t| r.through = t);
+            text("Grain behind it (%)", &r.grain, "As usual", "", |r, t| r.grain = t);
+            text("Color strength behind it (%)", &r.color, "As usual", "", |r, t| r.color = t);
             pick("Shadow", &r.shadow, pairs(YES_NO), "", |r, t| r.shadow = t);
             pick("Focus outline", &r.outline, pairs(YES_NO), "", |r, t| r.outline = t);
             pick("Start with tabs", &r.tabs, pairs(YES_NO), "", |r, t| r.tabs = t);
             text("Scroll speed (%)", &r.scroll, "As usual", "", |r, t| r.scroll = t);
             pick("Variable refresh rate", &r.vrr, pairs(YES_NO), "If the monitor allows it on demand.", |r, t| r.vrr = t);
+            pick("Cut off at the corners", &r.clip, pairs(YES_NO), "Rounds windows that draw square corners.", |r, t| r.clip = t);
+            pick("Tell it that it is tiled", &r.square, pairs(YES_NO), "Such windows leave out their own shadow and round corners.", |r, t| r.square = t);
+            pick("Sway gently", &r.sway, pairs(YES_NO), "For fun.", |r, t| r.sway = t);
             pick("Hide it", &r.hide, pairs(HIDE), "Others then see a black window.", |r, t| r.hide = t);
             let me = self.clone();
             inside.append(&below(&[button("Remove this rule", move || {
@@ -695,6 +806,25 @@ impl App {
             }
             let (me, n) = (self.clone(), m.name.clone());
             column.append(&row("Focus it after login", &switch(mine.focus, move |on| me.screen(&n, |s| s.focus = on)), ""));
+            let more = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).margin_top(8).build();
+            let part = gtk::Expander::builder().label("More for this monitor").child(&more).build();
+            let text = |title: &str, now: &str, hint: &str, help: &str, set: fn(&mut Screen, String)| {
+                let (me, n) = (self.clone(), m.name.clone());
+                more.append(&row(title, &entry(now, hint, 260, move |t| me.screen(&n, |s| set(s, t.to_owned()))), help));
+            };
+            let pick = |title: &str, now: &str, list: &[(&str, &str)], set: fn(&mut Screen, String)| {
+                let (me, n) = (self.clone(), m.name.clone());
+                let list: Vec<(String, String)> = list.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+                more.append(&row(title, &menu(&list, now, move |v| me.screen(&n, |s| set(s, v.to_owned()))), ""));
+            };
+            text("Gap between windows here", &mine.gaps, "Like the others", "", |s, t| s.gaps = t);
+            pick("Width of new windows here", &mine.width, &[("", "Like the others"), ("one third", "one third"), ("half", "half"), ("two thirds", "two thirds"), ("full", "full")], |s, t| s.width = t);
+            pick("Center the focused column here", &mine.center, &[("", "Like the others"), ("never", "never"), ("when it doesn't fit", "when it doesn't fit"), ("always", "always")], |s, t| s.center = t);
+            pick("Overview from a corner here", &mine.corners, &[("", "Like the others"), ("off", "off"), ("top-left", "top left"), ("top-right", "top right"), ("bottom-left", "bottom left"), ("bottom-right", "bottom right")], |s, t| s.corners = t);
+            text("Color behind the workspaces here", &mine.backdrop, "#1e1e2e", "Only shows without a wallpaper in the overview.", |s, t| s.backdrop = t);
+            text("Resolution the monitor doesn't list", &mine.custom, "1920x1080@75", "Can fail, or in rare cases harm an old monitor. It goes back after 15 seconds unless you keep it.", |s, t| s.custom = t);
+            text("Modeline", &mine.modeline, "From cvt or gtf", "For experts. Wins over everything above. The same warning applies.", |s, t| s.modeline = t);
+            column.append(&part);
             if count > 1 {
                 let (me, n) = (self.clone(), m.name.clone());
                 column.append(&row("Turn this monitor off", &switch(mine.off, move |on| me.screen(&n, |s| s.off = on)), "Goes back by itself after 15 seconds unless you keep it."));
@@ -977,6 +1107,7 @@ impl App {
         }
         let mut data = self.data.borrow().clone();
         data.startup.retain(|c| !c.trim().is_empty());
+        data.panels.retain(|r| *r != Default::default());
         data.rules.retain(|r| *r != Default::default());
         data.spaces.retain(|s| !s.name.trim().is_empty());
         data.env.retain(|e| !e.0.trim().is_empty());
@@ -1174,7 +1305,7 @@ mod tests {
         let mut all: Vec<_> = pages().collect();
         all.sort();
         all.dedup();
-        assert_eq!((all.len(), pages().count()), (36, 36));
+        assert_eq!((all.len(), pages().count()), (38, 38));
         // Two settings with one name would be confusing in search results
         let mut names: Vec<_> = SCHEMA.iter().map(|s| (s.page, s.label)).collect();
         names.sort();

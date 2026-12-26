@@ -142,6 +142,11 @@ pub fn start<S: AsRef<OsStr>>(command: &[S]) -> Res<()> {
     Ok(())
 }
 
+/// The desktop file of the chosen terminal, or nothing
+pub fn default_terminal() -> String {
+    let list = fs::read_to_string(config_dir().join("xdg-terminals.list")).unwrap_or_default();
+    list.lines().map(str::trim).find(|l| l.ends_with(".desktop")).unwrap_or("").to_owned()
+}
 /// Run something that needs typing in a floating terminal that stays open.
 pub fn terminal(command: &str) -> Res<()> {
     start(&["kitty", "--class", "nr-float", "sh", "-c", &format!("{command}; printf '\\nPress Enter to close'; read -r _")])

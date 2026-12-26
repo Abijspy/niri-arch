@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Open the default web browser, or Firefox if none is set.
+# Open the default web browser, or the first one that is installed.
 set -uo pipefail
 app="$(xdg-settings get default-web-browser 2>/dev/null)"
 [[ -n "$app" ]] && gtk-launch "${app%.desktop}" 2>/dev/null && exit 0
-exec firefox
+for app in firefox chromium vivaldi-stable epiphany falkon qutebrowser brave librewolf; do
+    command -v "$app" >/dev/null && exec "$app"
+done
+notify-send -a Browser 'No web browser' 'Install one, or choose it in Desktop Studio > Default apps.'

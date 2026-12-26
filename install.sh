@@ -16,7 +16,7 @@ DESKTOP_ID=io.github.abijspy.DesktopStudio
 PANEL_ID=io.github.abijspy.DesktopPanel
 SDDM_ID=io.github.abijspy.SddmStudio
 DRY=0; PACKAGES=1; SDDM=1; YES=0; ACTION=install
-BROWSER=''; WITHOUT=(); RESULT=()
+BROWSER=''; TERMINAL=''; FILES=''; DEFAULTS=''; WITHOUT=(); RESULT=()
 # Only set by the questions. Empty means: leave it as it is.
 MODE=''; BAR=''; DOCK=''; KEYBOARD=''; SWITCH_LOGIN=''
 
@@ -30,7 +30,10 @@ Without options it asks what you want, step by step, and changes nothing before 
                     (pacman still asks before it installs)
   --theme NAME      catppuccin-mocha, tokyo-night, gruvbox-dark, rose-pine or nord
                     (default: the theme in use, or catppuccin-mocha)
-  --browser NAME    firefox, chromium or none (default: firefox if there is no browser)
+  --browser NAME    firefox, chromium, vivaldi, epiphany, falkon, qutebrowser or none
+                    (default: firefox if there is no browser)
+  --terminal NAME   kitty, foot, alacritty or ghostty (default: kitty)
+  --files NAME      nautilus, thunar, dolphin, nemo or pcmanfm-qt (default: nautilus)
   --without GROUP   leave out a group of packages; can be repeated. The groups are in
                     packages.txt: looks, sound, network, bluetooth, laptop, tools,
                     pictures, system
@@ -46,7 +49,9 @@ EOF
 while (( $# )); do
     case "$1" in
         --theme) THEME="${2:-}"; shift ;;
-        --browser) BROWSER="${2:-}"; [[ "$BROWSER" =~ ^(firefox|chromium|none)$ ]] || { echo "--browser takes firefox, chromium or none" >&2; exit 1; }; shift ;;
+        --browser) BROWSER="${2:-}"; DEFAULTS+=" browser"; shift ;;
+        --terminal) TERMINAL="${2:-}"; DEFAULTS+=" terminal"; shift ;;
+        --files) FILES="${2:-}"; DEFAULTS+=" files"; shift ;;
         --without) WITHOUT+=("${2:-}"); shift ;;
         --no-packages) PACKAGES=0 ;;
         --no-sddm) SDDM=0 ;;
@@ -93,6 +98,10 @@ fi
 
 # ---------- packages ----------
 read_packages
+one_of() { local want="$1" x; shift; for x in "$@"; do if [[ "$x" == "$want" ]]; then return 0; fi; done; return 1; }
+one_of "${TERMINAL:-kitty}" "${TERMINALS[@]}" || die "--terminal takes ${TERMINALS[*]}"
+one_of "${FILES:-nautilus}" "${MANAGERS[@]}" || die "--files takes ${MANAGERS[*]}"
+one_of "${BROWSER:-none}" "${BROWSERS[@]}" || die "--browser takes ${BROWSERS[*]}"
 for name in "${WITHOUT[@]}"; do
     [[ -n "${GROUP_TITLE[$name]:-}" ]] || die "No such group: $name (there is: ${GROUPS_ALL[*]})"
     CHOSEN[$name]=0
@@ -131,7 +140,10 @@ choose_packages() { # required-only?
         (( CHOSEN[$group] )) || continue
         for name in ${GROUP_PACKAGES[$group]}; do add_package "$name"; done
     done
-    if [[ -n "$BROWSER" && "$BROWSER" != none ]]; then add_package "$BROWSER"; fi
+    for name in "$BROWSER" "$TERMINAL" "$FILES"; do
+        # kitty and nautilus are always there: the settings and file dialogs need them
+        case "$name" in ''|none|kitty|nautilus) ;; *) add_package "$name" ;; esac
+    done
 }
 known() { pacman -Si "$1" &>/dev/null || pacman -Qi "$1" &>/dev/null; }
 installed() { pacman -Qq "$@" &>/dev/null; }
@@ -352,9 +364,83 @@ choices() {
     for change in ${BAR:+"bar_style=$BAR"} ${DOCK:+"dock=$DOCK"} ${KEYBOARD:+"layouts=$KEYBOARD"}; do
         run "$studio" --set "$change" || warn "Not set: $change"
     done
-    if [[ -n "$BROWSER" && "$BROWSER" != none ]] && command -v xdg-settings >/dev/null && [[ -z "$(xdg-settings get default-web-browser 2>/dev/null)" ]]; then
-        run xdg-settings set default-web-browser "$BROWSER.desktop" 2>/dev/null || true
+    default_apps
+}
+
+# The desktop file of a package's app, if it is installed
+desktop_file() {
+    local name list=()
+    case "$1" in
+        kitty|firefox|chromium|thunar|nemo|pcmanfm-qt) list=("$1.desktop") ;;
+        foot) list=(org.codeberg.dnkl.foot.desktop foot.desktop) ;;
+        alacritty) list=(Alacritty.desktop) ;;
+        ghostty) list=(com.mitchellh.ghostty.desktop) ;;
+        nautilus) list=(org.gnome.Nautilus.desktop) ;;
+        dolphin) list=(org.kde.dolphin.desktop) ;;
+        vivaldi) list=(vivaldi-stable.desktop vivaldi.desktop) ;;
+        epiphany) list=(org.gnome.Epiphany.desktop) ;;
+        falkon) list=(org.kde.falkon.desktop) ;;
+        qutebrowser) list=(org.qutebrowser.qutebrowser.desktop) ;;
+    esac
+    for name in "${list[@]}"; do if [[ -f "/usr/share/applications/$name" ]]; then echo "$name"; return 0; fi; done
+}
+# Only right after the questions or an option: later, Desktop Studio > Default apps decides.
+default_apps() {
+    [[ -n "$DEFAULTS" ]] || return 0
+    say "Setting your default apps"
+    local what app file terms="$CONF/xdg-terminals.list" kind kinds
+    for what in terminal files browser; do
+        [[ " $DEFAULTS " == *" $what "* ]] || continue
+        case "$what" in
+            terminal) app="${TERMINAL:-kitty}"; kinds=() ;;
+            files) app="${FILES:-nautilus}"; kinds=(inode/directory) ;;
+            browser) app="${BROWSER:-none}"; kinds=(x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml) ;;
+        esac
+        [[ "$app" != none ]] || continue
+        if (( DRY )); then echo "    [dry run] make $app the default for: $what"; continue; fi
+        file="$(desktop_file "$app")"
+        if [[ -z "$file" ]]; then problem "$app isn't installed, so it isn't the default for: $what"; continue; fi
+        if [[ "$what" == terminal ]]; then
+            # The first line wins. Others that were there stay behind it.
+            { echo "$file"; if [[ -f "$terms" ]]; then grep -vxF "$file" "$terms" || true; fi; } >"$terms.new"
+            mv -f "$terms.new" "$terms"
+            terminal_colors "$app"
+        fi
+        for kind in "${kinds[@]}"; do xdg-mime default "$file" "$kind" || problem "$app could not be made the default for: $what"; done
+        note "${what^}: $app"
+    done
+}
+# kitty is part of the desktop. The others get a small config that follows the theme, if they have none.
+terminal_colors() {
+    local file text
+    case "$1" in
+        foot) file="$CONF/foot/foot.ini"; text="include=$STATE/colors/foot.ini
+
+[main]
+font=JetBrainsMono Nerd Font:size=11
+pad=12x12" ;;
+        alacritty) file="$CONF/alacritty/alacritty.toml"; text="[general]
+import = [\"$STATE/colors/alacritty.toml\"]
+
+[font]
+size = 11
+normal = { family = \"JetBrainsMono Nerd Font\" }
+
+[window]
+padding = { x = 12, y = 12 }" ;;
+        ghostty) file="$CONF/ghostty/config"; text="config-file = $STATE/colors/ghostty
+font-family = JetBrainsMono Nerd Font
+font-size = 11
+window-padding-x = 12
+window-padding-y = 12" ;;
+        *) return 0 ;;
+    esac
+    if [[ -e "$file" ]]; then
+        if ! grep -qF "$STATE/colors/" "$file"; then note "You have a config for $1, so it keeps its own colors. The matching ones are in ${STATE/#$HOME/\~}/colors/."; fi
+        return 0
     fi
+    mkdir -p "$(dirname "$file")"
+    printf '# Made by the niri-arch installer. Change it as you like.\n%s\n' "$text" >"$file"
 }
 
 # Is everything there that the desktop can't do without?

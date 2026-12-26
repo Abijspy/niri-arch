@@ -24,7 +24,7 @@ cd niri-arch
 ./install.sh
 ```
 
-The installer asks what you want, step by step: packages and extras, login screen, browser, colors, dark or light, bar style, dock and keyboard layout.
+The installer asks what you want, step by step: packages and extras, login screen, terminal, file manager, browser, colors, dark or light, bar style, dock and keyboard layout.
 It shows a summary at the end, and changes nothing before you agree. `Esc` goes back a step.
 
 It installs the packages with pacman, together with all system updates, because Arch doesn't support partial upgrades. pacman lists them and asks once more.
@@ -141,17 +141,19 @@ Wallpapers can also change by themselves, every 5 minutes to 3 hours.
 | Screen and sound | Displays (brightness, resolution, night light), Sound (volume, balance, devices, apps), Screenshots |
 | Input | Keyboard, Mouse and touchpad, Other pointers (TrackPoint, trackball, tablet, touchscreen), Shortcuts |
 | Look | Colors and wallpaper, Fonts and icons, Effects |
-| Windows | Windows, Workspaces, Overview (blur, corners, window switcher), Window rules |
+| Windows | Windows, Workspaces, Overview (blur, corners, window switcher), Window rules, Panel rules |
 | Bar and menus | Waybar, Bar modules, Dock, Clock and weather, Rofi, Notifications |
 | Apps | Default apps, Startup, Terminal |
 | Accounts | Users, Login screen, Privacy |
-| System | Power, Storage, Updates, Printers, Date and time, Language, Accessibility |
+| System | Power, Storage, Updates, Printers, Date and time, Language, Accessibility, Advanced |
 | About | Distribution, desktop and hardware |
 
 The groups are in the sidebar and their pages are tabs. `Ctrl+Page Down` and `Ctrl+Page Up` switch tabs.
 
 **Users** adds and removes accounts, and changes names, pictures, passwords, account types, shells and groups. It can also block an account or sign someone out.
 You can't block or remove your own account, or take the administrator role from the last one who has it.
+
+The installer offers kitty, foot, Alacritty and Ghostty as terminal. foot, Alacritty and Ghostty follow the theme if they had no config before; their other settings are in their own config. kitty and Nautilus are always installed, because the settings apps and file dialogs use them.
 
 **Default apps** also covers any other file type: type its ending and choose an app. `Mod+Return`, `Mod+E` and `Mod+B` open the terminal, file manager and browser you choose there.
 
@@ -174,7 +176,11 @@ Tasks that need administrator rights ask in a password popup, from polkit-gnome 
 Desktop Studio covers niri's layout, looks, animations, input devices, monitors, overview, window switcher, named workspaces, window rules, shortcuts and environment.
 **Shortcuts** has a list of everything niri can do. Every save is checked by niri first.
 
-Not in the app, but possible in `~/.config/niri/local.kdl`: layer rules, custom animation shaders, custom monitor modes, settings per monitor for the layout, gradients, and the debug options.
+**Blur for single apps** is in Look > Effects: choose the app and how see-through it is. Blur only shows through a see-through window, so its text and pictures become a little see-through too.
+
+**For special cases** there are rules for bars, menus and other panels (Windows > Panel rules), a gap, column width and own resolution per monitor (Displays > More for this monitor), gradient borders, six looks for opening and closing windows or your own shader file, and switches for graphics problems (System > Advanced).
+
+Not in the app, but possible in `~/.config/niri/local.kdl`: the keys inside the window switcher, a layout per named workspace, and the Mod key for niri inside a window.
 
 ## Changing things
 

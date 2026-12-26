@@ -5,6 +5,12 @@ declare -A GROUP_TITLE=() GROUP_PACKAGES=() CHOSEN=()
 GROUPS_ALL=()
 SAVED="$STATE/install.conf"
 THEMES=(catppuccin-mocha tokyo-night gruvbox-dark rose-pine nord)
+TERMINALS=(kitty foot alacritty ghostty)
+TERMINAL_NAMES=("kitty|fits best: its settings are in Desktop Studio" "foot|small and quick" "Alacritty|fast and plain" "Ghostty|fast, with many features")
+MANAGERS=(nautilus thunar dolphin nemo pcmanfm-qt)
+MANAGER_NAMES=("Files (Nautilus)|from GNOME" "Thunar|light, from Xfce" "Dolphin|many features, from KDE" "Nemo|from Cinnamon" "PCManFM-Qt|very light, from LXQt")
+BROWSERS=(firefox chromium vivaldi epiphany falkon qutebrowser none)
+BROWSER_NAMES=("Firefox" "Chromium" "Vivaldi|many features" "GNOME Web|simple" "Falkon|light, from KDE" "qutebrowser|for the keyboard" "None|I have one, or install it myself")
 BARS=(bar islands bubbles outline blocks glass underline clear)
 BAR_NAMES=("One bar" "Islands|three separate pieces" "Bubbles|every module in a round pill" "Outline|thin accent frames" "Color blocks|every module in its own color" "Glass|see-through with a tint" "Underline|plain, with lines" "Clear|only text")
 
@@ -31,6 +37,8 @@ remember() {
         echo "packages=$PACKAGES"
         echo "login=$SDDM"
         echo "browser=$BROWSER"
+        echo "terminal=$TERMINAL"
+        echo "files=$FILES"
         for group in "${GROUPS_ALL[@]}"; do echo "group.$group=${CHOSEN[$group]}"; done
     } >"$SAVED"
 }
@@ -42,7 +50,9 @@ last_time() {
             case "$key=$value" in
                 packages=0) PACKAGES=0 ;;
                 login=0) SDDM=0 ;;
-                browser=firefox|browser=chromium|browser=none) [[ -n "$BROWSER" ]] || BROWSER="$value" ;;
+                browser=*) if [[ -z "$BROWSER" ]] && one_of "$value" "${BROWSERS[@]}"; then BROWSER="$value"; fi ;;
+                terminal=*) if [[ -z "$TERMINAL" ]] && one_of "$value" "${TERMINALS[@]}"; then TERMINAL="$value"; fi ;;
+                files=*) if [[ -z "$FILES" ]] && one_of "$value" "${MANAGERS[@]}"; then FILES="$value"; fi ;;
                 group.*=0) if [[ -n "${GROUP_TITLE[${key#group.}]:-}" ]]; then CHOSEN[${key#group.}]=0; fi ;;
             esac
         done <"$SAVED"
@@ -51,7 +61,7 @@ last_time() {
 }
 usual_browser() {
     local name
-    for name in firefox chromium google-chrome-stable brave librewolf zen-browser vivaldi-stable; do
+    for name in firefox chromium google-chrome-stable brave librewolf zen-browser vivaldi-stable epiphany falkon qutebrowser; do
         if command -v "$name" >/dev/null; then echo none; return; fi
     done
     echo firefox
@@ -124,14 +134,17 @@ ask_groups() {
     many "Which extras do you want?" "Anything you leave out is simply missing on the bar and in the settings. You can run the installer again later." || return 1
     local i; for i in "${!GROUPS_ALL[@]}"; do CHOSEN[${GROUPS_ALL[$i]}]=${ON[$i]}; done
 }
-ask_browser() {
-    (( PACKAGES )) || return 0
-    local at=0 list=(firefox chromium none)
-    [[ "$BROWSER" == chromium ]] && at=1
-    [[ "$BROWSER" == none ]] && at=2
-    one "Which web browser?" "Mod+B opens it." "$at" "Firefox" "Chromium" "None|I have one, or install it myself" || return 1
-    BROWSER="${list[$PICK]}"
+# Pick one of a list of apps. CHOICE is its package.
+ask_app() { # title text current values-array names-array
+    local -n values="$4" names="$5"
+    local i at=0
+    for i in "${!values[@]}"; do if [[ "${values[$i]}" == "$3" ]]; then at=$i; fi; done
+    one "$1" "$2" "$at" "${names[@]}" || return 1
+    CHOICE="${values[$PICK]}"
 }
+ask_terminal() { ask_app "Which terminal?" "Mod+Return opens it. kitty is installed in any case, because the settings use it for passwords and updates." "$TERMINAL" TERMINALS TERMINAL_NAMES || return 1; TERMINAL="$CHOICE"; }
+ask_files() { ask_app "Which file manager?" "Mod+E opens it. Nautilus is installed in any case, because the windows for opening and saving files come from it." "$FILES" MANAGERS MANAGER_NAMES || return 1; FILES="$CHOICE"; }
+ask_browser() { ask_app "Which web browser?" "Mod+B opens it, and links open in it." "$BROWSER" BROWSERS BROWSER_NAMES || return 1; BROWSER="$CHOICE"; }
 ask_theme() {
     local i at=0 text='' list=()
     for i in "${!THEMES[@]}"; do
@@ -183,12 +196,12 @@ ask_summary() {
     if (( PACKAGES )); then
         for group in "${GROUPS_ALL[@]}"; do if (( CHOSEN[$group] )); then names+=("${GROUP_TITLE[$group]}"); fi; done
         text+="Packages:  the desktop"; for group in "${names[@]}"; do text+="; $group"; done
-        [[ "$BROWSER" == none ]] || text+="; ${BROWSER^}"
         text+="\n           Arch is updated at the same time, as it should be.\n"
     else text+="Packages:  none\n"; fi
     if (( SDDM )); then
         case "$SWITCH_LOGIN" in yes) text+="Login:     SDDM, from the next start\n" ;; no) text+="Login:     SDDM is installed, but not used\n" ;; *) text+="Login:     SDDM theme\n" ;; esac
     else text+="Login:     stays as it is\n"; fi
+    if (( PACKAGES && ! UPDATE )); then text+="Apps:      ${TERMINAL:-kitty}, ${FILES:-nautilus}, $( [[ "$BROWSER" == none ]] && echo "no new browser" || echo "$BROWSER")\n"; fi
     if (( UPDATE )); then text+="Looks:     your settings stay as they are\n"
     else text+="Looks:     $(theme_name "$THEME"), $MODE; bar: $BAR; dock: $DOCK\nKeyboard:  $KEYBOARD\n"; fi
     text+="Backup:    ${BACKUP_ROOT/#$HOME/\~}"
@@ -222,13 +235,13 @@ questions() {
             new)
                 UPDATE=0; MODE="${MODE:-$(cat "$STATE/mode" 2>/dev/null || echo dark)}"; BAR="${BAR:-$(setting bar_style bar)}"; DOCK="${DOCK:-$(setting dock "hide until needed")}"
                 KEYBOARD="${KEYBOARD:-$(setting layouts "")}"
-                steps=(ask_parts ask_groups ask_browser ask_theme ask_mode ask_bar ask_dock ask_keyboard ask_summary) ;;
+                steps=(ask_parts ask_groups ask_terminal ask_files ask_browser ask_theme ask_mode ask_bar ask_dock ask_keyboard ask_summary) ;;
         esac
         at=0
         local forward=1
         while (( at >= 0 && at < ${#steps[@]} )); do
             # Steps that don't apply are passed in both directions
-            if (( ! PACKAGES )) && [[ "${steps[$at]}" == ask_groups || "${steps[$at]}" == ask_browser ]]; then at=$(( at + (forward ? 1 : -1) )); continue; fi
+            if (( ! PACKAGES )) && [[ "${steps[$at]}" =~ ^ask_(groups|terminal|files|browser)$ ]]; then at=$(( at + (forward ? 1 : -1) )); continue; fi
             STEP="Step $(( at + 1 )) of ${#steps[@]}"
             if "${steps[$at]}"; then at=$(( at + 1 )); forward=1; else at=$(( at - 1 )); forward=0; fi
         done
@@ -236,4 +249,5 @@ questions() {
         if (( UPDATE )); then MODE='' BAR='' DOCK=''; fi
     done
     if (( UPDATE )); then MODE='' BAR='' DOCK='' KEYBOARD='' SWITCH_LOGIN=no; fi
+    if (( ! UPDATE && PACKAGES )); then DEFAULTS="terminal files browser"; fi
 }
