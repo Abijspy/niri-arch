@@ -21,17 +21,22 @@ You need Arch Linux with a normal user that can use `sudo`.
 ```sh
 tar xf niri-arch.tar.gz
 cd niri-arch
-./install.sh --dry-run    # optional: shows every step, changes nothing
 ./install.sh
 ```
 
-From a git clone, the installer first builds the apps, which takes a few minutes. The `niri-arch.tar.gz` archive has them ready-built.
+The installer asks what you want, step by step: packages and extras, login screen, browser, colors, dark or light, bar style, dock and keyboard layout.
+It shows a summary at the end, and changes nothing before you agree. `Esc` goes back a step.
+
+It installs the packages with pacman, together with all system updates, because Arch doesn't support partial upgrades. pacman lists them and asks once more.
+If something goes wrong there, you can try again, renew Arch's package keys, or go on with fewer packages.
 
 Restart and choose **Niri** on the login screen. Needs niri 26.04 or newer, for blur and optional includes.
 
-The installer first copies your current niri, Waybar, Rofi, mako, kitty, swaylock and swayidle config to
-`~/.local/share/niri-arch-backups/`. `./install.sh --restore` puts back the oldest copy and removes the SDDM theme and SDDM Studio.
-Other options: `./install.sh --help`.
+**Later:** run `./install.sh` again to update. It keeps your settings and remembers your choices. The same menu brings back your old config, which was copied to `~/.local/share/niri-arch-backups/` first.
+
+**Without questions:** `./install.sh --yes`. With `--dry-run` it only shows the steps. `./install.sh --help` lists all options, for example `--without bluetooth`.
+
+From a git clone, the installer first builds the apps, which takes a few minutes. The `niri-arch.tar.gz` archive has them ready-built.
 
 ## Shortcuts
 

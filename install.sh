@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installer for the niri-arch desktop. Run as your normal user: ./install.sh
-set -euo pipefail
+set -Eeuo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -16,16 +16,26 @@ DESKTOP_ID=io.github.abijspy.DesktopStudio
 PANEL_ID=io.github.abijspy.DesktopPanel
 SDDM_ID=io.github.abijspy.SddmStudio
 DRY=0; PACKAGES=1; SDDM=1; YES=0; ACTION=install
+BROWSER=''; WITHOUT=(); RESULT=()
+# Only set by the questions. Empty means: leave it as it is.
+MODE=''; BAR=''; DOCK=''; KEYBOARD=''; SWITCH_LOGIN=''
 
 usage() {
     cat <<'EOF'
 Usage: ./install.sh [options]
 
+Without options it asks what you want, step by step, and changes nothing before you agree.
+
+  --yes             don't ask anything: everything, or what you chose last time
+                    (pacman still asks before it installs)
   --theme NAME      catppuccin-mocha, tokyo-night, gruvbox-dark, rose-pine or nord
                     (default: the theme in use, or catppuccin-mocha)
+  --browser NAME    firefox, chromium or none (default: firefox if there is no browser)
+  --without GROUP   leave out a group of packages; can be repeated. The groups are in
+                    packages.txt: looks, sound, network, bluetooth, laptop, tools,
+                    pictures, system
   --no-packages     only copy files, install nothing with pacman
   --no-sddm         leave the login screen alone
-  --yes             don't ask questions (pacman still asks before it installs)
   --dry-run         show what would happen, change nothing
   --restore         put back the config files from before the first install, remove the
                     SDDM theme, its settings and SDDM Studio
@@ -36,6 +46,8 @@ EOF
 while (( $# )); do
     case "$1" in
         --theme) THEME="${2:-}"; shift ;;
+        --browser) BROWSER="${2:-}"; [[ "$BROWSER" =~ ^(firefox|chromium|none)$ ]] || { echo "--browser takes firefox, chromium or none" >&2; exit 1; }; shift ;;
+        --without) WITHOUT+=("${2:-}"); shift ;;
         --no-packages) PACKAGES=0 ;;
         --no-sddm) SDDM=0 ;;
         --yes) YES=1 ;;
@@ -50,6 +62,7 @@ done
 say()  { printf '\n\033[1;35m==>\033[0m \033[1m%s\033[0m\n' "$*"; }
 note() { printf '    %s\n' "$*"; }
 warn() { printf '\033[1;33m    Warning:\033[0m %s\n' "$*" >&2; }
+problem() { RESULT+=("$1"); warn "$1"; }    # shown again at the end
 die()  { printf '\033[1;31mError:\033[0m %s\n' "$*" >&2; exit 1; }
 run()  { if (( DRY )); then printf '    [dry run] %s\n' "$*"; else "$@"; fi; }
 ask()  { # question; default is yes
@@ -59,7 +72,15 @@ ask()  { # question; default is yes
 }
 root() { if (( EUID == 0 )); then run "$@"; else run sudo "$@"; fi; }
 
-trap 'warn "Stopped at line $LINENO. Your old files are in $BACKUP_ROOT"' ERR
+# shellcheck source=installer/menu.sh
+source "$HERE/installer/menu.sh"
+# shellcheck source=installer/questions.sh
+source "$HERE/installer/questions.sh"
+ASK=0; if [[ -t 0 && -t 1 ]] && (( ! YES )); then ASK=1; fi
+SUDO_PID=''
+leave() { menu_end; [[ -z "$SUDO_PID" ]] || kill "$SUDO_PID" 2>/dev/null || true; }
+trap leave EXIT
+trap 'warn "Stopped at line $LINENO of ${BASH_SOURCE[0]##*/} ($BASH_COMMAND). Your old files are in $BACKUP_ROOT. You can run the installer again."' ERR
 
 (( EUID != 0 )) || [[ -n "${NIRI_ARCH_ALLOW_ROOT:-}" ]] || die "Run this as your normal user. It asks for sudo when it needs it."
 if [[ -z "$THEME" ]]; then
@@ -71,42 +92,90 @@ else
 fi
 
 # ---------- packages ----------
-install_packages() {
-    command -v pacman >/dev/null || die "pacman not found. This installer is for Arch Linux (or use --no-packages)."
-    say "Installing packages"
-    local section='' name required=() extra=() build=() wanted=() missing=()
-    while read -r name; do
-        case "$name" in
-            ''|'#'*) ;;
-            '['*) section="$name" ;;
-            *) case "$section" in
-                   '[required]') required+=("$name") ;;
-                   '[build]') build+=("$name") ;;
-                   *) extra+=("$name") ;;
-               esac ;;
-        esac
-    done <"$HERE/packages.txt"
-    # rustup already provides Rust, and the rust package conflicts with it
+read_packages
+for name in "${WITHOUT[@]}"; do
+    [[ -n "${GROUP_TITLE[$name]:-}" ]] || die "No such group: $name (there is: ${GROUPS_ALL[*]})"
+    CHOSEN[$name]=0
+done
+
+# Ask for the password once, and keep it valid while packages install.
+get_sudo() {
+    (( EUID != 0 && ! DRY )) || return 0
+    command -v sudo >/dev/null || die "sudo is missing. As root, run: pacman -S sudo, then allow your user to use it."
+    say "Your password is needed to install packages and the login screen"
+    sudo -v || die "This user can't use sudo. As root, run: usermod -aG wheel $USER, allow the wheel group with visudo, then log in again."
+    ( while sleep 50; do sudo -n true 2>/dev/null || exit; done ) &
+    SUDO_PID=$!
+}
+
+# WANTED: what to install. SKIPPED: what isn't possible, with the reason.
+choose_packages() { # required-only?
+    local name group
+    WANTED=("${GROUP_PACKAGES[required]}"); SKIPPED=()
+    read -ra WANTED <<<"${WANTED[0]}"
     if [[ ! -x "$HERE/prebuilt/desktop-dock" ]]; then
-        for name in "${build[@]}"; do
+        # rustup already provides Rust, and the rust package conflicts with it
+        for name in ${GROUP_PACKAGES[build]}; do
             if [[ "$name" == rust ]] && command -v cargo >/dev/null; then continue; fi
-            required+=("$name")
+            WANTED+=("$name")
         done
     fi
-    # Refresh and upgrade together: Arch does not support partial upgrades.
-    root pacman -Syu
-    for name in "${required[@]}"; do
-        if pacman -Si "$name" &>/dev/null || pacman -Qi "$name" &>/dev/null; then wanted+=("$name"); else missing+=("$name"); fi
-    done
-    (( ${#missing[@]} == 0 || DRY )) || die "Not found in the repositories: ${missing[*]}"
-    for name in "${extra[@]}"; do
-        # It conflicts with other power tools, which would stop the whole installation
-        if [[ "$name" == power-profiles-daemon ]] && pacman -Qq 2>/dev/null | grep -qxE 'tlp|tuned|tuned-ppd|auto-cpufreq'; then
-            note "Skipping $name: you use another power tool"; continue
+    for name in "${WANTED[@]}"; do
+        if ! known "$name"; then
+            (( DRY )) || die "$name isn't in the package lists. Check /etc/pacman.conf and your mirrors, then try again."
         fi
-        if pacman -Si "$name" &>/dev/null || pacman -Qi "$name" &>/dev/null; then wanted+=("$name"); else warn "Skipping $name: not in the repositories"; fi
     done
-    root pacman -S --needed "${wanted[@]}"
+    if (( SDDM )); then for name in ${GROUP_PACKAGES[login]}; do add_package "$name"; done; fi
+    (( ! ${1:-0} )) || return 0
+    for group in "${GROUPS_ALL[@]}"; do
+        (( CHOSEN[$group] )) || continue
+        for name in ${GROUP_PACKAGES[$group]}; do add_package "$name"; done
+    done
+    if [[ -n "$BROWSER" && "$BROWSER" != none ]]; then add_package "$BROWSER"; fi
+}
+known() { pacman -Si "$1" &>/dev/null || pacman -Qi "$1" &>/dev/null; }
+installed() { pacman -Qq "$@" &>/dev/null; }
+add_package() {
+    # Two packages that can't be there together would stop the whole installation
+    case "$1" in
+        power-profiles-daemon) if installed tlp || installed tuned || installed auto-cpufreq; then SKIPPED+=("$1 (you use another power tool)"); return; fi ;;
+        pipewire-pulse) if installed pulseaudio; then SKIPPED+=("$1 (you use PulseAudio)"); return; fi ;;
+    esac
+    if known "$1"; then WANTED+=("$1"); else SKIPPED+=("$1 (not in the package lists)"); fi
+}
+
+install_packages() {
+    command -v pacman >/dev/null || die "pacman not found. This installer is for Arch Linux (or use --no-packages)."
+    local less=0 new
+    while true; do
+        say "Installing packages"
+        if [[ -e /var/lib/pacman/db.lck ]] && (( ! DRY )); then
+            warn "pacman is locked. Another program is installing something, or one was interrupted (then remove /var/lib/pacman/db.lck)."
+        elif root pacman -Sy; then
+            choose_packages "$less"
+            for name in "${SKIPPED[@]}"; do note "Without $name"; done
+            new="$(pacman -T "${WANTED[@]}" 2>/dev/null | wc -l || true)"
+            note "$new of ${#WANTED[@]} packages are new. pacman shows them and asks before it starts."
+            # Together with all updates: Arch does not support partial upgrades.
+            if root pacman -Su --needed "${WANTED[@]}"; then return 0; fi
+        fi
+        (( ASK )) || die "The packages could not be installed. Nothing else was changed."
+        printf '\n'; read -rsp "    Press Enter to see what you can do. " _ || true
+        STEP='Packages'
+        one "The packages weren't all installed" "The reason is in pacman's messages above this screen. Your config has not been touched yet." 0 \
+            "Try again|for example after a lost connection" \
+            "Renew Arch's keys, then try again|if it said \"invalid or corrupted package\" or \"unknown trust\"" \
+            "Try with only what the desktop needs|leaves out all optional groups" \
+            "Go on without packages|only if you install them yourself" \
+            "Stop here" || PICK=4
+        case "$PICK" in
+            0) ;;
+            1) root pacman -Sy --needed archlinux-keyring || true ;;
+            2) less=1 ;;
+            3) return 0 ;;
+            4) warn "Run  sudo pacman -Syu  before you install anything else."; exit 1 ;;
+        esac
+    done
 }
 
 # ---------- Desktop Studio and SDDM Studio ----------
@@ -117,7 +186,10 @@ build_studio() {
         BINS="$HERE/prebuilt"
         return
     fi
-    say "Building Desktop Studio and SDDM Studio (a few minutes the first time)"
+    # The ready-built ones may not fit an older or different system
+    # shellcheck disable=SC2086
+    if ! command -v cargo >/dev/null && (( PACKAGES )); then root pacman -S --needed ${GROUP_PACKAGES[build]}; fi
+    say "Building the apps (a few minutes the first time)"
     command -v cargo >/dev/null || (( DRY )) || die "Rust is missing. Install it with: sudo pacman -S rust"
     run cargo build --release --locked --manifest-path "$HERE/studio/Cargo.toml" --target-dir "$BUILD_DIR"
     BINS="$BUILD_DIR/release"
@@ -172,11 +244,11 @@ copy_config() {
     fi
     for f in nr-theme nr-wallpaper; do run ln -sf "$CONF/niri-arch/bin/$f" "$HOME/.local/bin/$f"; done
     if [[ -f "$STATE/theme" && -e "$STATE/wallpaper" && "$(cat "$STATE/theme")" == "$THEME" ]]; then
-        run "$CONF/niri-arch/bin/nr-theme" set "$THEME" --keep-wallpaper
+        run "$CONF/niri-arch/bin/nr-theme" set "$THEME" --keep-wallpaper || problem "The colors could not be set. Try: nr-theme set $THEME"
     else
-        run "$CONF/niri-arch/bin/nr-theme" set "$THEME"
+        run "$CONF/niri-arch/bin/nr-theme" set "$THEME" || problem "The colors could not be set. Try: nr-theme set $THEME"
     fi
-    run "$HOME/.local/bin/desktop-studio" --apply || warn "Your Desktop Studio settings could not be applied"
+    run "$HOME/.local/bin/desktop-studio" --apply || problem "Your settings could not be applied. Open Desktop Studio to see why."
     if command -v gsettings >/dev/null && [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
         # Only the first time: later these are your choices
         if [[ "$(gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null)" == "'Adwaita'" ]]; then
@@ -184,9 +256,6 @@ copy_config() {
             run gsettings set org.gnome.desktop.interface icon-theme Papirus-Dark || true
         fi
         run gsettings set org.gnome.desktop.interface font-name 'Inter 11' || true
-    fi
-    if command -v niri >/dev/null && ! (( DRY )); then
-        if niri validate -c "$CONF/niri/config.kdl" >/dev/null 2>&1; then note "niri accepts the config"; else warn "niri reports a problem. Run: niri validate"; fi
     fi
 }
 
@@ -220,21 +289,21 @@ install_sddm() {
 
     # The first install selects the theme. Later runs leave your choice alone.
     if [[ ! -f /etc/sddm.conf.d/zz-sddm-studio.conf ]]; then
-        root sddm-studio --theme ridgeline
-        root sddm-studio --preset "$LOGIN_COLORS"
+        root sddm-studio --theme ridgeline || problem "The login theme could not be chosen. Do it in SDDM Studio."
+        root sddm-studio --preset "$LOGIN_COLORS" || warn "The colors of the login screen could not be set"
     fi
     if [[ -f /etc/sddm.conf ]] && grep -Eq '^[[:space:]]*Current[[:space:]]*=' /etc/sddm.conf; then
         warn "/etc/sddm.conf also picks a theme, and it wins. Open SDDM Studio, then Login, and choose \"Manage them here\"."
     fi
-    [[ -d /run/systemd/system ]] || return 0
+    [[ -d /run/systemd/system && "$SWITCH_LOGIN" != no ]] || return 0
     local current
     current="$(basename "$(readlink -f /etc/systemd/system/display-manager.service 2>/dev/null || true)")"
     if [[ -z "$current" || "$current" == display-manager.service ]]; then
-        if ask "Start SDDM automatically at boot?"; then root systemctl enable sddm.service || warn "SDDM could not be enabled"; fi
+        if [[ "$SWITCH_LOGIN" == yes ]] || ask "Start SDDM automatically at boot?"; then root systemctl enable sddm.service || problem "SDDM doesn't start at boot yet. Run: sudo systemctl enable sddm"; fi
     elif [[ "$current" != sddm.service ]]; then
-        if ask "Your login screen is now $current. Switch to SDDM?"; then
-            root systemctl disable "$current"
-            root systemctl enable sddm.service
+        if [[ "$SWITCH_LOGIN" == yes ]] || ask "Your login screen is now $current. Switch to SDDM?"; then
+            root systemctl disable "$current" || true
+            root systemctl enable sddm.service || problem "SDDM doesn't start at boot yet. Run: sudo systemctl enable sddm"
         fi
     fi
 }
@@ -242,14 +311,14 @@ install_sddm() {
 services() {
     [[ -d /run/systemd/system ]] || return 0
     say "Turning on services"
-    if systemctl cat NetworkManager.service &>/dev/null; then
+    if (( CHOSEN[network] )) && systemctl cat NetworkManager.service &>/dev/null; then
         if systemctl is-enabled systemd-networkd.service iwd.service dhcpcd.service connman.service 2>/dev/null | grep -qx enabled; then
             warn "Another network service is already on, so NetworkManager stays off. The Waybar network menu needs it."
         else
-            root systemctl enable --now NetworkManager.service
+            root systemctl enable --now NetworkManager.service || problem "NetworkManager could not be started"
         fi
     fi
-    if systemctl cat bluetooth.service &>/dev/null; then root systemctl enable --now bluetooth.service; fi
+    if (( CHOSEN[bluetooth] )) && systemctl cat bluetooth.service &>/dev/null; then root systemctl enable --now bluetooth.service || problem "Bluetooth could not be started"; fi
 }
 
 restore() {
@@ -274,18 +343,78 @@ restore() {
     say "Done. Installed packages and enabled services were left as they are."
 }
 
+# ---------- what was chosen in the questions ----------
+choices() {
+    local studio="$HOME/.local/bin/desktop-studio" change
+    if [[ -n "$MODE" ]]; then run "$CONF/niri-arch/bin/nr-theme" mode "$MODE" || warn "Light or dark mode could not be set"; fi
+    # Without a layout of its own, niri follows the system
+    if [[ "$KEYBOARD" == "$(current_keyboard)" && -z "$(setting layouts "")" ]]; then KEYBOARD=''; fi
+    for change in ${BAR:+"bar_style=$BAR"} ${DOCK:+"dock=$DOCK"} ${KEYBOARD:+"layouts=$KEYBOARD"}; do
+        run "$studio" --set "$change" || warn "Not set: $change"
+    done
+    if [[ -n "$BROWSER" && "$BROWSER" != none ]] && command -v xdg-settings >/dev/null && [[ -z "$(xdg-settings get default-web-browser 2>/dev/null)" ]]; then
+        run xdg-settings set default-web-browser "$BROWSER.desktop" 2>/dev/null || true
+    fi
+}
+
+# Is everything there that the desktop can't do without?
+check() {
+    say "Checking"
+    local name missing=() version
+    for name in niri waybar rofi mako kitty swaylock swayidle awww jq magick notify-send wl-copy; do
+        command -v "$name" >/dev/null || missing+=("$name")
+    done
+    if (( ${#missing[@]} )); then
+        RESULT+=("Missing: ${missing[*]}")
+        warn "Missing programs: ${missing[*]}. Run ./install.sh again to install them."
+    fi
+    if command -v niri >/dev/null; then
+        version="$(niri --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+' | head -n1 || true)"
+        if [[ -n "$version" && "$(printf '%s\n26.04\n' "$version" | sort -V | head -n1)" != 26.04 ]]; then
+            RESULT+=("niri $version is too old: 26.04 or newer is needed")
+            warn "niri $version is too old. Update with: sudo pacman -Syu"
+        fi
+        if (( ! DRY )); then
+            if niri validate -c "$CONF/niri/config.kdl" &>/dev/null; then note "niri accepts the config"
+            else RESULT+=("niri reports a problem in the config. Run: niri validate"); warn "niri reports a problem. Run: niri validate"; fi
+        fi
+    fi
+    (( ${#RESULT[@]} )) || note "Everything is in place"
+}
+
+finish() {
+    local text="Mod is the Super (Windows) key.\n\nMod+Space   apps\nMod+Return  terminal\nMod+S       all settings\nMod+Shift+/ all shortcuts" name first="Restart now"
+    if (( DRY )); then say "That was a dry run. Nothing was changed."; return 0; fi
+    say "Done"
+    note "Restart, then choose Niri on the login screen."
+    note "Mod+Space opens apps, Mod+Return a terminal, Mod+S settings, Mod+Shift+/ lists all shortcuts."
+    note "Your old config is in $BACKUP"
+    if [[ -d /sys/module/nvidia ]]; then
+        note "NVIDIA card found. If niri uses a lot of video memory, see https://github.com/niri-wm/niri/wiki/Nvidia"
+    fi
+    (( ASK )) || return 0
+    printf '\n'; read -rsp "    Press Enter to finish. " _ || true
+    for name in "${RESULT[@]}"; do text+="\n\nTo fix: $name"; done
+    STEP='Finished'
+    local at=1; if (( ${#RESULT[@]} == 0 )); then at=0; fi
+    if one "niri-arch is installed" "$text" "$at" "$first|then choose Niri on the login screen" "Later"; then
+        if [[ "$PICK" == 0 ]]; then systemctl reboot; fi
+    fi
+    printf '\n'
+}
+
 if [[ "$ACTION" == restore ]]; then restore; exit 0; fi
+if (( ASK )); then questions; if [[ "$ACTION" == restore ]]; then restore; exit 0; fi
+elif (( ! YES && ! DRY )); then die "This isn't a terminal, so nothing can be asked. Use --yes, or --help for more."
+else last_time; fi
+if (( PACKAGES || SDDM )); then get_sudo; fi
 if (( PACKAGES )); then install_packages; fi
 build_studio
 backup
 copy_config
+choices
 if (( SDDM )); then install_sddm; fi
 if (( PACKAGES )); then services; fi
-
-say "Done"
-note "Restart, then choose Niri on the login screen."
-note "Mod+Space opens apps, Mod+Return a terminal, Mod+S settings, Mod+Shift+/ lists all shortcuts."
-note "Monitors and keyboard layout go in $CONF/niri/local.kdl"
-if [[ -d /sys/module/nvidia ]]; then
-    note "NVIDIA card found. If niri uses a lot of video memory, see https://github.com/niri-wm/niri/wiki/Nvidia"
-fi
+remember
+check
+finish

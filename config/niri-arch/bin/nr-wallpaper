@@ -61,7 +61,7 @@ make_blur() {
 set_wall() {
     local file; file="$(realpath -e -- "$1")" || { echo "nr-wallpaper: no such file: $1" >&2; exit 1; }
     ln -sfn "$file" "$STATE/wallpaper"
-    make_blur "$file"
+    make_blur "$file" || true    # only a missing blur, no reason to stop
     make_back "$file" || true
     show "${2:-grow}"
     # The theme "From wallpaper" follows the picture
@@ -75,7 +75,7 @@ case "${1:-}" in
             first="$(find_all | head -n1)"; [[ -n "$first" ]] || exit 0
             set_wall "$first" none
         else
-            [[ -f "$BLUR" ]] || make_blur "$STATE/wallpaper"
+            [[ -f "$BLUR" ]] || make_blur "$STATE/wallpaper" || true
             make_back "$STATE/wallpaper" || true
             show none
         fi ;;

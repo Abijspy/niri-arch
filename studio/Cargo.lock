@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "desktop-dock"
-version = "1.5.0"
+version = "1.6.0"
 dependencies = [
  "gtk4",
  "gtk4-layer-shell",
@@ -575,7 +575,7 @@ checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
 
 [[package]]
 name = "sddm-studio-helper"
-version = "1.5.0"
+version = "1.6.0"
 dependencies = [
  "base64",
  "serde_json",
@@ -649,7 +649,7 @@ checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 
 [[package]]
 name = "studio"
-version = "1.5.0"
+version = "1.6.0"
 dependencies = [
  "glib",
  "gtk4",

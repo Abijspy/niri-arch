@@ -1,6 +1,7 @@
 # All of these are in Arch's official repositories. One per line.
-# [build] is only installed when the Studio apps are built from source.
 # [required] packages stop the installer if missing; the others only warn.
+# [build] is only installed when the apps are built from source.
+# Every other section is a group that can be left out: [name] What it is for
 
 [required]
 niri
@@ -16,9 +17,6 @@ swaylock
 swayidle
 swaybg
 awww
-sddm
-qt6-declarative
-qt6-svg
 qt6-wayland
 gtk4
 gtk4-layer-shell
@@ -31,45 +29,63 @@ jq
 curl
 tzdata
 libnotify
+wl-clipboard
+xdg-user-dirs
+xdg-utils
 ttf-jetbrains-mono-nerd
 inter-font
 noto-fonts
 
-[extra]
-webp-pixbuf-loader
-wlsunset
-upower
-pciutils
+[login] Login screen
+sddm
+qt6-declarative
+qt6-svg
 qt6-virtualkeyboard
-gnome-keyring
+
+[looks] Icons, cursors and emoji
+papirus-icon-theme
+adwaita-cursors
+noto-fonts-emoji
+webp-pixbuf-loader
+
+[sound] Sound and media keys
 pipewire
 pipewire-alsa
 pipewire-pulse
 wireplumber
 pavucontrol
 playerctl
-power-profiles-daemon
-brightnessctl
+sound-theme-freedesktop
+
+[network] Wi-Fi and network menu
 networkmanager
 nm-connection-editor
+
+[bluetooth] Bluetooth
 bluez
 bluez-utils
 blueman
-wl-clipboard
+
+[laptop] Battery, brightness and power modes
+upower
+brightnessctl
+power-profiles-daemon
+
+[tools] Clipboard history, night light, emoji typing and passwords
 cliphist
-btop
-sound-theme-freedesktop
+wlsunset
+wtype
+gnome-keyring
+
+[pictures] Draw on screenshots and copy text from them
 satty
 tesseract
 tesseract-data-eng
-wtype
+
+[system] Update counter and system monitor
 pacman-contrib
-papirus-icon-theme
-adwaita-cursors
-noto-fonts-emoji
-xdg-user-dirs
-xdg-utils
-firefox
+btop
+pciutils
 
 [build]
 rust
