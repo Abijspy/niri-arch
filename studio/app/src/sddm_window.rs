@@ -659,7 +659,10 @@ pub fn main() -> glib::ExitCode {
         };
     }
     let app = gtk::Application::builder().application_id(APP_ID).build();
-    app.connect_startup(|_| load_style());
+    app.connect_startup(|_| {
+        load_style();
+        follow_style(|| {});
+    });
     app.connect_activate(|app| match app.active_window() {
         Some(w) => w.present(),
         None => App::new(app).ui.window.present(),

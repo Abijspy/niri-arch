@@ -4,6 +4,7 @@ A niri desktop for Arch Linux with Waybar, Rofi and a matching SDDM login screen
 
 - **Desktop Studio** (`Mod+S`): every setting of the desktop in one window
 - **SDDM Studio**: login screen theme and SDDM settings
+- **Dock:** pinned and open apps, hidden until you need it
 - **Bar popup** (click the clock): calendar, world clocks, timer, alarms, weather and status
 
 All of them are written in Rust with GTK 4.
@@ -52,6 +53,8 @@ Other options: `./install.sh --help`.
 | `Super+Alt+L` | Lock |
 | `Print` | Screenshot |
 | `Mod+Print` | Screenshot menu |
+| `Mod+Shift+M` | Light or dark |
+| `Mod+Ctrl+D` | Dock on or off |
 | `Mod+Ctrl+T` | Bar style |
 | `Mod+Ctrl+B`, `Mod+Shift+B` | Hide or show the bar, reload it |
 | `Mod+Shift+/` | Show all shortcuts |
@@ -95,6 +98,27 @@ Put `nr:pieces` in its first comment if the bar is drawn as separate pieces.
 
 `desktop-studio --set bar_style=islands` changes a setting from a script.
 
+## The dock
+
+Push the pointer to the bottom edge to show it. It also shows in the overview and on an empty workspace.
+
+| Click | Does |
+| --- | --- |
+| Left | Opens the app, or goes to its window. Again: its next window |
+| Middle | Opens another window |
+| Right | Windows, new window, pin or unpin, close |
+
+Dots show open windows. Size, edge (bottom, left or right), pinned apps, and always or never showing it are in Desktop Studio under **Dock**. `Mod+Ctrl+D` turns it off and on.
+
+## Colors
+
+### Light and dark
+
+`Mod+Shift+M` switches the whole desktop, and tells apps to follow. Every theme has both sides; for your own themes the light side is made from the two accent colors.
+The login screen keeps its own theme.
+
+![Light mode and the dock](docs/light.jpg)
+
 ### Colors from the wallpaper
 
 Turn it on in Desktop Studio under **Colors**, or pick **my-wallpaper** with `Mod+Shift+T`. Every wallpaper change then makes a new theme for the whole desktop.
@@ -108,7 +132,7 @@ Wallpapers can also change by themselves, every 5 minutes to 3 hours.
 | Screen and sound | Displays (brightness, resolution, night light), Sound (volume, balance, devices, apps), Screenshots |
 | Input | Keyboard, Mouse and touchpad, Shortcuts |
 | Look | Colors and wallpaper, Fonts and icons, Windows, Effects |
-| Bar and menus | Waybar, Bar modules, Clock and weather, Rofi, Notifications |
+| Bar and menus | Waybar, Bar modules, Dock, Clock and weather, Rofi, Notifications |
 | Apps | Default apps, Startup, Terminal |
 | Accounts | Users, Login screen, Privacy |
 | System | Power, Storage, Updates, Printers, Date and time, Language, Accessibility |
@@ -169,7 +193,7 @@ cargo test     # with niri installed, also checks every setting against it
 cargo run --bin desktop-studio
 ```
 
-`app/` holds all windows, `helper/` the small program that writes SDDM's files as root.
+`app/` holds the windows, `dock/` the dock, `helper/` the small program that writes SDDM's files as root.
 
 ## Troubleshooting
 

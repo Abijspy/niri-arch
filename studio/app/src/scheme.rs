@@ -70,19 +70,57 @@ fn hues(pixels: &[[u8; 3]]) -> Option<(f64, f64)> {
     Some((hue, second.unwrap_or((hue + 40.0) % 360.0)))
 }
 
-pub fn palette(pixels: &[[u8; 3]]) -> Vec<(String, String)> {
+type Rows = Vec<(String, String)>;
+/// (dark colors, light colors)
+pub fn palette(pixels: &[[u8; 3]]) -> (Rows, Rows) {
     // A gray picture gets a gray theme with a little blue
     let (hue, second, strength) = hues(pixels).map(|(a, b)| (a, b, 1.0)).unwrap_or((255.0, 295.0, 0.35));
+    (dark(hue, second, strength), light(hue, second, strength))
+}
+fn finish(rows: &[(&str, f64, f64, f64)], fixed: &[(&str, f64, f64, f64)], strength: f64) -> Rows {
+    let hex = |c: [u8; 3]| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+    let mut out: Rows = rows.iter().map(|(k, l, c, h)| (k.to_string(), hex(color(*l, c * strength, *h)))).collect();
+    out.extend(fixed.iter().map(|(k, l, c, h)| (k.to_string(), hex(color(*l, *c, *h)))));
+    out
+}
+fn light(hue: f64, second: f64, strength: f64) -> Rows {
+    let rows = [
+        ("base", 0.965, 0.010, hue), ("mantle", 0.935, 0.014, hue), ("surface", 0.875, 0.024, hue), ("overlay", 0.61, 0.035, hue),
+        ("text", 0.32, 0.035, hue), ("subtext", 0.44, 0.040, hue), ("accent", 0.49, 0.135, hue), ("accent2", 0.50, 0.125, second),
+    ];
+    let fixed = [("red", 0.52, 0.19, 25.0), ("orange", 0.54, 0.13, 50.0), ("yellow", 0.54, 0.11, 85.0), ("green", 0.50, 0.13, 145.0), ("cyan", 0.50, 0.09, 205.0), ("blue", 0.50, 0.16, 255.0)];
+    finish(&rows, &fixed, strength)
+}
+/// The light side of a theme that has only a dark one, from its two accents
+pub fn light_of(palette: &settings::Palette) -> Res<Rows> {
+    let get = |key: &str| {
+        let text = palette.get(key).filter(|c| settings::is_color(c)).ok_or(format!("The theme has no color “{key}”."))?;
+        let n = u32::from_str_radix(&text[1..], 16).map_err(|e| e.to_string())?;
+        Ok::<_, String>(oklch([(n >> 16) as u8, (n >> 8) as u8, n as u8]))
+    };
+    let (a, b) = (get("accent")?, get("accent2")?);
+    Ok(light(a.2, b.2, (a.1 / 0.08).clamp(0.2, 1.0)))
+}
+fn dark(hue: f64, second: f64, strength: f64) -> Rows {
     let rows = [
         ("base", 0.215, 0.022, hue), ("mantle", 0.185, 0.020, hue), ("surface", 0.315, 0.030, hue), ("overlay", 0.60, 0.035, hue),
         ("text", 0.925, 0.018, hue), ("subtext", 0.82, 0.028, hue), ("accent", 0.80, 0.115, hue), ("accent2", 0.77, 0.105, second),
     ];
     // These keep their meaning: red is always red
     let fixed = [("red", 0.74, 0.13, 18.0), ("orange", 0.80, 0.11, 55.0), ("yellow", 0.88, 0.10, 92.0), ("green", 0.83, 0.12, 145.0), ("cyan", 0.83, 0.09, 200.0), ("blue", 0.76, 0.11, 255.0)];
-    let hex = |c: [u8; 3]| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
-    let mut out: Vec<(String, String)> = rows.iter().map(|(k, l, c, h)| (k.to_string(), hex(color(*l, c * strength, *h)))).collect();
-    out.extend(fixed.iter().map(|(k, l, c, h)| (k.to_string(), hex(color(*l, *c, *h)))));
-    out
+    finish(&rows, &fixed, strength)
+}
+
+fn save(file: &str, note: &str, name: &str, colors: &Rows) -> Res<()> {
+    let rows: String = colors.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
+    write(&root().join("palettes").join(file), &format!("# {note}\nname={name}\n{rows}"))
+}
+/// Write palettes/light/NAME.conf for a theme without a light side of its own.
+pub fn make_light(slug: &str) -> Res<()> {
+    let all = settings::palettes();
+    let dark = all.get(slug).ok_or(format!("There is no theme “{slug}”."))?;
+    let name = format!("{} Light", dark.get("name").map(String::as_str).unwrap_or(slug));
+    save(&format!("light/{slug}.conf"), "Made from the dark side. Written again on every switch.", &name, &light_of(dark)?)
 }
 
 /// Read a picture and save its theme.
@@ -98,12 +136,10 @@ pub fn from_picture(picture: &Path) -> Res<()> {
     let size = 96 * 96 * 3;
     let start = bytes.len().checked_sub(size).ok_or("The picture couldn't be read.")?;
     let pixels: Vec<[u8; 3]> = bytes[start..].chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect();
-    let mut text = "# Made from the wallpaper. Written again whenever it changes.\nname=From wallpaper\n".to_owned();
-    for (key, value) in palette(&pixels) {
-        debug_assert!(settings::is_color(&value));
-        text += &format!("{key}={value}\n");
-    }
-    write(&root().join(format!("palettes/{SLUG}.conf")), &text)
+    let (dark, light) = palette(&pixels);
+    let note = "Made from the wallpaper. Written again whenever it changes.";
+    save(&format!("{SLUG}.conf"), note, "From wallpaper", &dark)?;
+    save(&format!("light/{SLUG}.conf"), note, "From wallpaper Light", &light)
 }
 
 #[cfg(test)]
@@ -134,7 +170,13 @@ mod tests {
     fn always_readable() {
         for hue in (0..360).step_by(5) {
             let pixels = [color(0.6, 0.15, hue as f64)];
-            let all: std::collections::BTreeMap<_, _> = palette(&pixels).into_iter().collect();
+            let (dark, light) = palette(&pixels);
+            let light: std::collections::BTreeMap<_, _> = light.into_iter().collect();
+            for (front, back, least) in [("text", "base", 9.0), ("text", "surface", 6.0), ("subtext", "surface", 4.5), ("base", "accent", 5.0), ("base", "accent2", 4.5), ("base", "red", 4.5), ("yellow", "base", 4.0), ("overlay", "base", 3.0)] {
+                let c = contrast(rgb(&light[front]), rgb(&light[back]));
+                assert!(c >= least, "light, hue {hue}: {front} on {back} is {c:.1}");
+            }
+            let all: std::collections::BTreeMap<_, _> = dark.into_iter().collect();
             let get = |k: &str| rgb(&all[k]);
             assert!(apart(oklch(get("accent")).2, hue as f64) < 12.0, "{hue}: {}", all["accent"]);
             for (front, back, least) in [("text", "base", 11.0), ("text", "surface", 7.0), ("subtext", "surface", 5.0), ("base", "accent", 7.0), ("base", "accent2", 6.0), ("base", "red", 5.0), ("accent", "base", 7.0), ("overlay", "base", 4.0)] {
@@ -145,6 +187,21 @@ mod tests {
     }
 
     #[test]
+    fn shipped_themes_have_two_sides() {
+        let folder = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/niri-arch/palettes"));
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten().filter(|e| e.path().is_file()) {
+            let (dark, light) = (settings::read_palette(&entry.path()), settings::read_palette(&folder.join("light").join(entry.file_name())));
+            assert!(dark.keys().eq(light.keys()) && dark.len() == 15, "{:?}", entry.path());
+            for (front, back, least) in [("text", "base", 5.0), ("subtext", "base", 4.5), ("accent", "base", 4.0), ("accent2", "base", 4.0), ("red", "base", 4.0)] {
+                let c = contrast(rgb(&light[front]), rgb(&light[back]));
+                assert!(c >= least, "{:?}: {front} on {back} is {c:.1}", entry.path());
+            }
+            assert!(light_of(&dark).unwrap().len() == 14);
+        }
+        assert!(light_of(&Default::default()).is_err());
+    }
+
+    #[test]
     fn hue_choice() {
         // Mostly dark gray, with some orange and a little blue
         let mut pixels = vec![[40, 40, 42]; 800];
@@ -152,6 +209,6 @@ mod tests {
         pixels.extend(vec![[60, 110, 220]; 60]);
         let (a, b) = hues(&pixels).unwrap();
         assert!(apart(a, 60.0) < 15.0 && apart(b, 262.0) < 15.0, "{a} {b}");
-        assert!(hues(&[[128, 128, 128]; 50]).is_none() && palette(&[]).len() == 14);
+        assert!(hues(&[[128, 128, 128]; 50]).is_none() && palette(&[]).0.len() == 14);
     }
 }

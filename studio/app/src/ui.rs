@@ -1,6 +1,5 @@
 //! Look and shared widgets of both apps.
-use crate::settings::{current_palette, is_color, read_palette, Palette};
-use crate::system::root;
+use crate::settings::{self, active_palette, is_color, Palette};
 use crate::Res;
 use gtk::prelude::*;
 use gtk::{gdk, gdk_pixbuf, gio, glib, pango};
@@ -114,6 +113,7 @@ headerbar { background: @mantle; color: @text; box-shadow: none; border: none; }
 
 thread_local! {
     static STYLE: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
+    static MORE: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
     static TOUCHED: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
@@ -126,7 +126,7 @@ pub fn style_text(palette: &Palette) -> String {
 
 /// Follow the desktop palette chosen with nr-theme, if there is one.
 pub fn load_style() {
-    let palette = read_palette(&root().join(format!("palettes/{}.conf", current_palette())));
+    let palette = active_palette();
     let Some(display) = gdk::Display::default() else { return };
     let new = gtk::CssProvider::new();
     new.load_from_string(&style_text(&palette));
@@ -139,19 +139,39 @@ pub fn load_style() {
         *old = Some(new);
     });
     if let Some(settings) = gtk::Settings::default() {
-        settings.set_gtk_application_prefer_dark_theme(true);
+        settings.set_gtk_application_prefer_dark_theme(!settings::light());
     }
 }
 
+/// Take on the new colors when the theme or light mode changes elsewhere, then call `again`.
+pub fn follow_style(again: impl Fn() + 'static) {
+    let folder = crate::system::state_dir().join("niri-arch");
+    let Ok(watch) = gio::File::for_path(folder).monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE) else { return };
+    let last = RefCell::new(active_palette());
+    watch.connect_changed(move |_, _, _, _| {
+        let now = active_palette();
+        if last.replace(now.clone()) != now {
+            load_style();
+            again();
+        }
+    });
+    std::mem::forget(watch); // for as long as the app runs
+}
 /// More rules in the same colors, for one app. Call after load_style.
 pub fn add_style(css: &str) {
-    let palette = read_palette(&root().join(format!("palettes/{}.conf", current_palette())));
+    let palette = active_palette();
     let Some(display) = gdk::Display::default() else { return };
     let text = style_text(&palette);
     let colors: String = text.lines().take_while(|l| l.starts_with("@define-color")).map(|l| format!("{l}\n")).collect();
     let new = gtk::CssProvider::new();
     new.load_from_string(&(colors + css));
-    gtk::style_context_add_provider_for_display(&display, &new, gtk::STYLE_PROVIDER_PRIORITY_USER + 2);
+    MORE.with_borrow_mut(|old| {
+        if let Some(old) = old.take() {
+            gtk::style_context_remove_provider_for_display(&display, &old);
+        }
+        gtk::style_context_add_provider_for_display(&display, &new, gtk::STYLE_PROVIDER_PRIORITY_USER + 2);
+        *old = Some(new);
+    });
 }
 
 // ---------- background work ----------

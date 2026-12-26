@@ -82,6 +82,12 @@ pub static SCHEMA: &[Setting] = &[
     s("Displays", "Night light", "night_temp", Int(1500, 6400), "4000", "Color temperature", "Lower is warmer. Daylight is 6500."),
     s("Displays", "Night light", "night_start", Text, "20:00", "Night light from", ""),
     s("Displays", "Night light", "night_end", Text, "07:00", "Night light until", ""),
+    s("Dock", "Dock", "dock", Choice(&["off", "always", "hide until needed"]), "hide until needed", "Show the dock", "Hidden, it comes when you push the pointer to its edge, in the overview and on an empty workspace."),
+    s("Dock", "Dock", "dock_edge", Choice(&["bottom", "left", "right"]), "bottom", "Edge of the screen", ""),
+    s("Dock", "Dock", "dock_size", Int(24, 80), "40", "Icon size", ""),
+    s("Dock", "Dock", "dock_opacity", Int(20, 100), "92", "Dock opacity (%)", ""),
+    s("Dock", "Dock", "dock_running", Bool, "true", "Show open apps that aren't pinned", ""),
+    s("Dock", "Dock", "dock_apps", Bool, "true", "Show the app launcher button", ""),
     s("Colors", "Wallpaper", "wall_every", Choice(&["never", "5 minutes", "15 minutes", "30 minutes", "1 hour", "3 hours"]), "never", "Change the wallpaper every", "Picks a random one from Pictures/Wallpapers and the included ones."),
     s("Screenshots", "Camera button on the bar", "shot_click", Choice(&["choose an area", "window", "whole screen", "menu"]), "choose an area", "When clicked", "A right-click always opens the menu."),
     s("Screenshots", "Pictures", "shot_folder", Text, "~/Pictures/Screenshots", "Save in", "A folder. ~ is your home folder."),
@@ -150,7 +156,7 @@ pub static MODULES: &[(&str, &str)] = &[
     ("backlight", "Brightness"), ("battery", "Battery"), ("custom/weather", "Weather"),
     ("custom/next", "Timer and next event"), ("custom/screenshot", "Screenshot"),
     ("group/tools", "Tools group"), ("group/links", "Pinned apps"), ("wlr/taskbar", "Open windows"), ("custom/clipboard", "Clipboard"),
-    ("custom/wallpaper", "Wallpaper"), ("custom/style", "Bar style"), ("custom/keys", "Shortcuts"), ("custom/night", "Night light"),
+    ("custom/wallpaper", "Wallpaper"), ("custom/style", "Bar style"), ("custom/mode", "Light or dark"), ("custom/keys", "Shortcuts"), ("custom/night", "Night light"),
     ("power-profiles-daemon", "Power mode"), ("custom/settings", "Settings"), ("disk", "Disk space"),
 ];
 pub static AREAS: &[(&str, &str, &[&str])] = &[
@@ -159,7 +165,7 @@ pub static AREAS: &[(&str, &str, &[&str])] = &[
     ("modules-right", "Right", &["mpris", "privacy", "group/tools", "group/system", "group/devices", "custom/screenshot", "tray", "idle_inhibitor", "custom/power"]),
     ("group/system", "System group", &["custom/updates", "cpu", "memory", "temperature"]),
     ("group/devices", "Device group", &["niri/language", "bluetooth", "network", "pulseaudio", "backlight", "battery"]),
-    ("group/tools", "Tools group", &["custom/clipboard", "custom/wallpaper", "custom/style", "custom/night", "power-profiles-daemon", "custom/keys", "custom/settings"]),
+    ("group/tools", "Tools group", &["custom/clipboard", "custom/wallpaper", "custom/style", "custom/mode", "custom/night", "power-profiles-daemon", "custom/keys", "custom/settings"]),
 ];
 type Layout = (&'static str, &'static [(&'static str, &'static [&'static str])]);
 /// Ready-made places for the modules
@@ -244,6 +250,8 @@ pub struct Data {
     pub startup: Vec<String>,
     /// Apps pinned to the bar
     pub links: Vec<Link>,
+    /// Apps pinned to the dock. None: the usual ones, until someone changes them
+    pub dock: Option<Vec<Link>>,
 }
 
 impl Data {
@@ -717,6 +725,7 @@ pub fn env(d: &Data) -> Res<String> {
         ("shot_click", d.get("shot_click").replace(' ', "-")),
         ("shot_pointer", d.get("shot_pointer").into()),
         ("shot_folder", shot_folder(d)?),
+        ("dock", match d.get("dock") { "off" => "off", "always" => "always", _ => "hide" }.into()),
         ("bar_show", if d.get("bar_show") == "always" { "always" } else { "overview" }.into()),
         ("wall_every", match d.get("wall_every").split_once(' ') { Some((n, "minutes")) => n.parse::<i64>().unwrap_or(0), Some((n, _)) => n.parse::<i64>().unwrap_or(0) * 60, None => 0 }.to_string()),
     ];
@@ -975,6 +984,17 @@ pub fn palettes() -> BTreeMap<String, Palette> {
 }
 pub fn current_palette() -> String {
     fs::read_to_string(state_dir().join("niri-arch/theme")).unwrap_or_default().trim().to_owned()
+}
+/// Is the desktop in light mode?
+pub fn light() -> bool {
+    fs::read_to_string(state_dir().join("niri-arch/mode")).is_ok_and(|t| t.trim() == "light")
+}
+/// The colors in use right now
+pub fn active_palette() -> Palette {
+    let folder = root().join("palettes");
+    let file = format!("{}.conf", current_palette());
+    let side = folder.join("light").join(&file);
+    read_palette(&if light() && side.is_file() { side } else { folder.join(file) })
 }
 pub fn is_color(text: &str) -> bool {
     text.len() == 7 && text.starts_with('#') && text[1..].chars().all(|c| c.is_ascii_hexdigit())

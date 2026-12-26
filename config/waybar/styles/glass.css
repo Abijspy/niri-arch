@@ -1,5 +1,5 @@
 /* One see-through bar with a tint and a light edge. Best with blur on. */
-@define-color bar_fill alpha(@base, 0.45);
+@define-color bar_fill @bar_glass;
 window#waybar {
     background-color: @bar_fill;
     background-image: linear-gradient(to right, alpha(@accent, 0.26), alpha(@accent2, 0.05) 45%, alpha(@accent, 0.20));

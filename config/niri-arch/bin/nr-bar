@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The bar: nr-bar style | toggle | reload | refresh | night | night-status | follow
+# The bar: nr-bar style | toggle | reload | refresh | dock | night | night-status | follow
 set -uo pipefail
 env="${XDG_CONFIG_HOME:-$HOME/.config}/niri-arch/studio.env"
 studio="$HOME/.local/bin/desktop-studio"
@@ -29,6 +29,13 @@ case "${1:-}" in
         exec 9>&-
         pkill -USR2 -x -u "$UID" waybar && sleep 1.2
         exit 0 ;;
+    dock) # off and on again the way it was
+        last="${XDG_STATE_HOME:-$HOME/.local/state}/niri-arch/dock"
+        case "$(get dock)" in
+            off) if [[ "$(cat "$last" 2>/dev/null)" == always ]]; then to=always; else to='hide until needed'; fi ;;
+            *) get dock >"$last"; to=off ;;
+        esac
+        "$studio" --set "dock=$to" ;;
     night)
         if [[ "$(get night_light)" == true ]]; then to=false; else to=true; fi
         "$studio" --set "night_light=$to"
@@ -43,5 +50,5 @@ case "${1:-}" in
         niri msg --json event-stream | jq --unbuffered -r 'select(has("OverviewOpenedOrClosed")) | .OverviewOpenedOrClosed.is_open' | while read -r open; do
             if [[ "$open" == true ]]; then shown || flip; else shown && flip; fi
         done ;;
-    *) echo "usage: nr-bar style | toggle | reload | refresh | night | night-status | follow" >&2; exit 1 ;;
+    *) echo "usage: nr-bar style | toggle | reload | refresh | dock | night | night-status | follow" >&2; exit 1 ;;
 esac

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Apply one color palette to niri, Waybar, Rofi, mako, kitty and swaylock.
 #   nr-theme list | current | pick | reload | set NAME [--keep-wallpaper] [--login]
+#   nr-theme mode light | dark | toggle | status
 set -euo pipefail
 
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -12,6 +13,25 @@ mkdir -p "$STATE"
 die() { echo "nr-theme: $*" >&2; exit 1; }
 
 list() { local f; { echo my-wallpaper; for f in "$ROOT"/palettes/*.conf; do basename "$f" .conf; done; } | sort -u; }
+
+mode() { if [[ "$(cat "$STATE/mode" 2>/dev/null)" == light ]]; then echo light; else echo dark; fi; }
+
+set_mode() {
+    local to="$1" icons
+    if [[ "$to" == toggle ]]; then if [[ "$(mode)" == light ]]; then to=dark; else to=light; fi; fi
+    [[ "$to" == light || "$to" == dark ]] || die "usage: nr-theme mode light | dark | toggle | status"
+    echo "$to" >"$STATE/mode"
+    if command -v gsettings >/dev/null; then
+        gsettings set org.gnome.desktop.interface color-scheme "prefer-$to" 2>/dev/null || true
+        # Papirus has icons for both
+        icons="$(gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null || true)"
+        case "$to$icons" in
+            "light'Papirus-Dark'") gsettings set org.gnome.desktop.interface icon-theme Papirus-Light || true ;;
+            "dark'Papirus-Light'") gsettings set org.gnome.desktop.interface icon-theme Papirus-Dark || true ;;
+        esac
+    fi
+    apply "$(cat "$STATE/theme")" 1 0
+}
 
 render() { # template destination
     local tmp; mkdir -p "$(dirname "$2")"
@@ -27,6 +47,13 @@ apply() {
     file="$ROOT/palettes/$name.conf"
     if [[ "$name" == my-wallpaper ]]; then "$HOME/.local/bin/desktop-studio" --colors-from "$STATE/wallpaper"; fi
     [[ "$name" =~ ^[A-Za-z0-9._-]+$ && -f "$file" ]] || die "no such theme: $name (try: nr-theme list)"
+    if [[ "$(mode)" == light ]]; then
+        # Only the shipped themes have a light side of their own
+        if [[ "$name" != my-wallpaper && ( "$name" == my-* || ! -f "$ROOT/palettes/light/$name.conf" ) ]]; then
+            "$HOME/.local/bin/desktop-studio" --light-side "$name"
+        fi
+        file="$ROOT/palettes/light/$name.conf"
+    fi
     SED="$(mktemp)"; trap 'rm -f "$SED"' EXIT
     while IFS='=' read -r key value; do
         [[ -z "$key" || "$key" == \#* ]] && continue
@@ -39,6 +66,8 @@ apply() {
         fi
         printf 's/@{%s}/%s/g\n' "$key" "$value" >>"$SED"
     done <"$file"
+    if [[ "$(mode)" == light ]]; then printf 's/@{bar_plain}/0.9/g\ns/@{bar_glass}/0.72/g\ns/@{bar_clear}/0.7/g\n' >>"$SED"
+    else printf 's/@{bar_plain}/0.72/g\ns/@{bar_glass}/0.45/g\ns/@{bar_clear}/0/g\n' >>"$SED"; fi
     # Sizes and positions chosen in Desktop Studio
     while IFS='=' read -r key value; do
         [[ "$key" =~ ^[a-z_]+$ && "$value" =~ ^[A-Za-z0-9.:-]+$ ]] && printf 's/@{%s}/%s/g\n' "$key" "$value" >>"$SED"
@@ -76,6 +105,10 @@ case "${1:-}" in
         done | rofi -dmenu -i -p Theme -theme gallery)" || exit 0
         [[ -n "$choice" ]] && apply "$choice" 0 0
         ;;
+    mode)
+        if [[ "${2:-}" == status ]]; then
+            if [[ "$(mode)" == light ]]; then printf '{"text":"\xef\x86\x85","tooltip":"Light mode"}\n'; else printf '{"text":"\xef\x81\x82","tooltip":"Dark mode"}\n'; fi
+        else set_mode "${2:-toggle}"; fi ;;
     reload) apply "$(cat "$STATE/theme")" 1 0 ;;
     set)
         [[ -n "${2:-}" ]] || die "usage: nr-theme set NAME [--keep-wallpaper] [--login]"
@@ -89,5 +122,5 @@ case "${1:-}" in
         done
         apply "$2" "$keep" "$login"
         ;;
-    *) echo "usage: nr-theme list | current | pick | reload | set NAME [--keep-wallpaper] [--login]"; exit 1 ;;
+    *) echo "usage: nr-theme list | current | pick | reload | mode [light|dark|toggle] | set NAME [--keep-wallpaper] [--login]"; exit 1 ;;
 esac

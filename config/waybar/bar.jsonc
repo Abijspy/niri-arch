@@ -26,7 +26,7 @@
     "group/tools": {
         "orientation": "inherit",
         "drawer": { "transition-duration": 250, "transition-left-to-right": false },
-        "modules": ["custom/tools", "custom/clipboard", "custom/wallpaper", "custom/style", "custom/night", "power-profiles-daemon", "custom/keys", "custom/settings"]
+        "modules": ["custom/tools", "custom/clipboard", "custom/wallpaper", "custom/style", "custom/mode", "custom/night", "power-profiles-daemon", "custom/keys", "custom/settings"]
     },
     // Filled by Desktop Studio > Bar modules > Pinned apps
     "group/links": { "orientation": "inherit", "modules": [] },
@@ -48,6 +48,12 @@
         "tooltip-format": "Bar style (right-click: colors)",
         "on-click": "~/.config/niri-arch/bin/nr-bar style",
         "on-click-right": "~/.config/niri-arch/bin/nr-theme pick"
+    },
+    "custom/mode": {
+        "exec": "~/.config/niri-arch/bin/nr-theme mode status",
+        "return-type": "json",
+        "interval": "once",
+        "on-click": "~/.config/niri-arch/bin/nr-theme mode toggle"
     },
     "custom/night": {
         "exec": "~/.config/niri-arch/bin/nr-bar night-status",

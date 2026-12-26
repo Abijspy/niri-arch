@@ -36,7 +36,8 @@ pub const SEARCH: &[(&str, &[&str])] = &[
     ("Screenshots", &["Camera button"]),
     ("Clock and weather", &["Calendar", "Weather city", "Alarms and timer", "World clocks"]),
     ("Printers", &["Printing service", "Default printer", "Add a printer"]),
-    ("Colors", &["Theme", "Wallpaper", "Make your own theme"]),
+    ("Dock", &["Pinned apps on the dock"]),
+    ("Colors", &["Light mode", "Theme", "Wallpaper", "Make your own theme"]),
     ("Fonts and icons", &["Dark mode", "App theme", "Icon theme", "Interface font", "Document font", "Monospace font", "Text smoothing"]),
     ("Bar modules", &["Arrange the bar", "Battery on the bar", "Tray icons"]),
     ("Notifications", &["Do not disturb"]),
@@ -506,7 +507,7 @@ fn draw_look(app: &Rc<App>, b: &gtk::Box, d: &Option<Look>, _: &Refresh) {
     let pairs = |list: &[(&str, &str)]| list.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
     b.append(&heading("Apps"));
     let a = app.clone();
-    b.append(&row("Dark mode", &switch(now("color-scheme") == "prefer-dark", move |on| put(&a, None, FACE, "color-scheme", if on { "prefer-dark" } else { "default" })), ""));
+    b.append(&row("Dark mode", &switch(!crate::settings::light(), move |on| a.set_mode(on)), "For the whole desktop, not only apps. Mod+Shift+M switches too."));
     b.append(&row("App theme", &choose("gtk-theme", same(d.themes.clone())), "Older GTK apps only. Newer ones follow dark mode."));
     b.append(&row("Icon theme", &choose("icon-theme", same(d.icons.clone())), ""));
     b.append(&heading("Fonts"));

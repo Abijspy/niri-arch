@@ -87,7 +87,7 @@ install_packages() {
         esac
     done <"$HERE/packages.txt"
     # rustup already provides Rust, and the rust package conflicts with it
-    if [[ ! -x "$HERE/prebuilt/desktop-panel" ]]; then
+    if [[ ! -x "$HERE/prebuilt/desktop-dock" ]]; then
         for name in "${build[@]}"; do
             if [[ "$name" == rust ]] && command -v cargo >/dev/null; then continue; fi
             required+=("$name")
@@ -110,7 +110,7 @@ install_packages() {
 }
 
 # ---------- Desktop Studio and SDDM Studio ----------
-prebuilt_works() { [[ -x "$HERE/prebuilt/desktop-panel" && -x "$HERE/prebuilt/desktop-studio" ]] && "$HERE/prebuilt/desktop-studio" --version &>/dev/null; }
+prebuilt_works() { [[ -x "$HERE/prebuilt/desktop-dock" && -x "$HERE/prebuilt/desktop-studio" ]] && "$HERE/prebuilt/desktop-studio" --version &>/dev/null; }
 
 build_studio() {
     if prebuilt_works; then
@@ -162,9 +162,10 @@ copy_config() {
     (( DRY )) || cp -r "$saved/." "$CONF/"
     rm -rf "$saved"
     run mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
-    run rm -f "$HOME/.local/bin/desktop-studio" "$HOME/.local/bin/desktop-panel" "$HOME/.local/share/applications/desktop-studio.desktop"
+    run rm -f "$HOME/.local/bin/desktop-studio" "$HOME/.local/bin/desktop-panel" "$HOME/.local/bin/desktop-dock" "$HOME/.local/share/applications/desktop-studio.desktop"
     run install -m755 "$BINS/desktop-studio" "$HOME/.local/bin/desktop-studio"
     run install -m755 "$BINS/desktop-panel" "$HOME/.local/bin/desktop-panel"
+    run install -m755 "$BINS/desktop-dock" "$HOME/.local/bin/desktop-dock"
     if (( DRY )); then note "[dry run] add Desktop Studio and the calendar to the app menu"; else
         sed "s|^Exec=[^ ]*|Exec=\"$HOME/.local/bin/desktop-panel\"|" "$HERE/studio/data/$PANEL_ID.desktop" >"$HOME/.local/share/applications/$PANEL_ID.desktop"
         sed "s|^Exec=.*|Exec=\"$HOME/.local/bin/desktop-studio\"|" "$HERE/studio/data/$DESKTOP_ID.desktop" >"$HOME/.local/share/applications/$DESKTOP_ID.desktop"
@@ -177,8 +178,11 @@ copy_config() {
     fi
     run "$HOME/.local/bin/desktop-studio" --apply || warn "Your Desktop Studio settings could not be applied"
     if command -v gsettings >/dev/null && [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
-        run gsettings set org.gnome.desktop.interface color-scheme prefer-dark || true
-        run gsettings set org.gnome.desktop.interface icon-theme Papirus-Dark || true
+        # Only the first time: later these are your choices
+        if [[ "$(gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null)" == "'Adwaita'" ]]; then
+            run gsettings set org.gnome.desktop.interface color-scheme prefer-dark || true
+            run gsettings set org.gnome.desktop.interface icon-theme Papirus-Dark || true
+        fi
         run gsettings set org.gnome.desktop.interface font-name 'Inter 11' || true
     fi
     if command -v niri >/dev/null && ! (( DRY )); then
@@ -259,7 +263,7 @@ restore() {
         run rm -rf -- "${CONF:?}/$d"
         if [[ -e "$first/$d" || -L "$first/$d" ]]; then run cp -a "$first/$d" "$CONF/"; note "$d"; fi
     done
-    run rm -f "$HOME/.local/bin/nr-theme" "$HOME/.local/bin/nr-wallpaper" "$HOME/.local/bin/desktop-studio" "$HOME/.local/bin/desktop-panel" \
+    run rm -f "$HOME/.local/bin/nr-theme" "$HOME/.local/bin/nr-wallpaper" "$HOME/.local/bin/desktop-studio" "$HOME/.local/bin/desktop-panel" "$HOME/.local/bin/desktop-dock" \
         "$HOME/.local/share/applications/$PANEL_ID.desktop" "$HOME/.local/share/applications/$DESKTOP_ID.desktop"
     if (( SDDM )); then
         say "Removing the SDDM theme and SDDM Studio"

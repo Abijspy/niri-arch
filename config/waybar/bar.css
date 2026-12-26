@@ -7,7 +7,7 @@
     box-shadow: none;
 }
 
-@define-color bar_fill alpha(@base, 0.72);
+@define-color bar_fill @bar_plain;
 /* The radius must match the waybar layer-rule in niri/rules.kdl */
 window#waybar {
     background: @bar_fill;
@@ -78,9 +78,9 @@ window#waybar.empty #window { background: transparent; padding: 0; }
 #links { padding: 0 6px; }
 #image { padding: 0 6px; }
 #custom-tools, #custom-system { color: @subtext; padding: 0 9px; }
-#custom-clipboard, #custom-wallpaper, #custom-style, #custom-night, #custom-keys, #custom-settings,
+#custom-clipboard, #custom-wallpaper, #custom-style, #custom-mode, #custom-night, #custom-keys, #custom-settings,
 #power-profiles-daemon, #disk { color: @subtext; padding: 0 8px; }
-#custom-clipboard:hover, #custom-wallpaper:hover, #custom-style:hover, #custom-night:hover, #custom-keys:hover,
+#custom-clipboard:hover, #custom-wallpaper:hover, #custom-style:hover, #custom-mode:hover, #custom-night:hover, #custom-keys:hover,
 #custom-settings:hover, #power-profiles-daemon:hover, #custom-tools:hover { color: @accent; }
 #custom-night.on { color: @yellow; }
 #power-profiles-daemon.performance { color: @orange; }

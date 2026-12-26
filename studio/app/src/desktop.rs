@@ -21,7 +21,7 @@ const GROUPS: Groups = &[
     group("Screen and sound", "video-display-symbolic", &["Displays", "Sound", "Screenshots"]),
     group("Input", "input-keyboard-symbolic", &["Keyboard", "Mouse and touchpad", "Shortcuts"]),
     group("Look", "applications-graphics-symbolic", &["Colors", "Fonts and icons", "Windows", "Effects"]),
-    group("Bar and menus", "view-more-symbolic", &["Waybar", "Bar modules", "Clock and weather", "Rofi", "Notifications"]),
+    group("Bar and menus", "view-more-symbolic", &["Waybar", "Bar modules", "Dock", "Clock and weather", "Rofi", "Notifications"]),
     group("Apps", "view-app-grid-symbolic", &["Default apps", "Startup", "Terminal"]),
     group("Accounts", "avatar-default-symbolic", &["Users", "Login screen", "Privacy"]),
     group("System", "emblem-system-symbolic", &["Power", "Storage", "Updates", "Printers", "Date and time", "Language", "Accessibility"]),
@@ -84,6 +84,26 @@ pub fn find(text: &str) -> Vec<(&'static str, &'static str)> {
     out.into_iter().map(|x| x.1).collect()
 }
 
+/// An app for the dock or the bar
+pub fn app_link(app: &gio::AppInfo) -> settings::Link {
+    let icon = app.icon().zip(gdk::Display::default()).and_then(|(icon, screen)| {
+        gtk::IconTheme::for_display(&screen).lookup_by_gicon(&icon, 48, 1, gtk::TextDirection::None, gtk::IconLookupFlags::empty()).file()?.path()
+    });
+    settings::Link { name: app.display_name().into(), app: app.id().unwrap_or_default().into(), icon: icon.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default() }
+}
+/// The default browser and file manager, a terminal and the settings
+pub fn usual_apps() -> Vec<settings::Link> {
+    let all = gio::AppInfo::all();
+    let named = |id: &str| all.iter().find(|a| a.id().is_some_and(|x| x == id)).cloned();
+    let mut out: Vec<settings::Link> = vec![];
+    for app in [named("kitty.desktop"), gio::AppInfo::default_for_type("inode/directory", false), gio::AppInfo::default_for_type("x-scheme-handler/https", false), named(&format!("{APP_ID}.desktop"))] {
+        if let Some(app) = app.filter(|a| a.id().is_some() && !out.iter().any(|l| a.id().is_some_and(|x| x == l.app.as_str()))) {
+            out.push(app_link(&app));
+        }
+    }
+    out
+}
+
 impl App {
     fn new(app: &gtk::Application) -> Rc<App> {
         let data = settings::load();
@@ -128,6 +148,13 @@ impl App {
                 if settings::load() != *a.saved.borrow() {
                     a.reload("");
                 }
+            }
+        });
+        let a = Rc::downgrade(&me);
+        follow_style(move || {
+            if let Some(a) = a.upgrade().filter(|a| !a.page.borrow().is_empty()) {
+                a.forget_pages();
+                a.redraw();
             }
         });
         me.build_search();
@@ -308,6 +335,9 @@ impl App {
             });
             column.append(&row_with(s.label, &self.control(s), Extra { hint: s.help, end, ..Default::default() }));
         }
+        if name == "Dock" {
+            self.pinned(&column, true);
+        }
         if name == "Startup" {
             self.startup(&column);
         }
@@ -336,6 +366,8 @@ impl App {
     // ---------- colors and wallpaper ----------
     fn colors_page(self: &Rc<Self>) -> gtk::ScrolledWindow {
         let (area, column) = page("Colors", "Themes and wallpapers apply right away to niri, Waybar, Rofi, notifications, kitty and the lock screen.");
+        let me = self.clone();
+        column.append(&row("Dark mode", &switch(!settings::light(), move |on| me.set_mode(on)), "Every theme has a dark and a light side. Mod+Shift+M switches."));
         column.append(&heading("Theme"));
         let (now, all) = (settings::current_palette(), settings::palettes());
         let themes = cards();
@@ -390,7 +422,7 @@ impl App {
             column.append(&heading("Make your own theme"));
             let own = now.starts_with("my-");
             let name = entry(if own { colors.get("name").map(String::as_str).unwrap_or(&now) } else { "My theme" }, "", 240, |_| {});
-            column.append(&row("Name", &name, "Starts from the current theme. Saving under a new name makes a copy."));
+            column.append(&row("Name", &name, "Starts from the current theme. Saving under a new name makes a copy. These are the dark colors; the light side is made from the two accents."));
             let values: Rc<RefCell<Vec<(String, String)>>> = Rc::default();
             let grid = gtk::Grid::builder().row_spacing(8).column_spacing(8).column_homogeneous(true).build();
             for (i, (key, title)) in COLOR_NAMES.iter().enumerate() {
@@ -444,6 +476,13 @@ impl App {
                 }
             },
         );
+    }
+    pub fn set_mode(self: &Rc<Self>, dark: bool) {
+        self.tool(&["nr-theme", "mode", if dark { "dark" } else { "light" }], |me| {
+            load_style();
+            me.forget_pages();
+            me.redraw();
+        });
     }
     fn pick_theme(self: &Rc<Self>, slug: &str, keep_wallpaper: bool) {
         let mut command = vec!["nr-theme", "set", slug];
@@ -597,22 +636,29 @@ impl App {
         target.connect_leave(move |_| w.remove_css_class("drop"));
         on.add_controller(target);
     }
-    fn pinned(self: &Rc<Self>, column: &gtk::Box) {
+    /// The pinned apps of the dock or of the bar
+    fn pinned(self: &Rc<Self>, column: &gtk::Box, dock: bool) {
+        fn list(d: &mut Data, dock: bool) -> &mut Vec<settings::Link> {
+            if dock { d.dock.get_or_insert_with(usual_apps) } else { &mut d.links }
+        }
         column.append(&heading("Pinned apps"));
-        let links = self.data.borrow().links.clone();
+        let links = list(&mut self.data.borrow().clone(), dock).clone();
         for (i, link) in links.iter().enumerate() {
             let (a, c) = (self.clone(), self.clone());
             let up = flat("Move left", move || {
-                a.change(|d| d.links.swap(i, i - 1));
+                a.change(|d| list(d, dock).swap(i, i - 1));
                 a.redraw_soon();
             });
             up.set_sensitive(i > 0);
             let remove = flat("Remove", move || {
-                c.change(|d| drop(d.links.remove(i)));
+                c.change(|d| drop(list(d, dock).remove(i)));
                 c.redraw_soon();
             });
             let picture = gtk::Image::builder().pixel_size(24).build();
-            picture.set_from_file(Some(&link.icon));
+            match gio::AppInfo::all().iter().find(|a| a.id().is_some_and(|x| x == link.app.as_str())).and_then(|a| a.icon()) {
+                Some(icon) => picture.set_from_gicon(&icon),
+                None => picture.set_from_file(Some(&link.icon)),
+            }
             column.append(&row(&link.name, &beside(&[picture.upcast_ref(), up.upcast_ref(), remove.upcast_ref()]), ""));
         }
         let mut apps: Vec<(String, String)> = gio::AppInfo::all().iter().filter(|a| a.should_show()).filter_map(|a| Some((a.id()?.to_string(), a.display_name().to_string()))).collect();
@@ -622,13 +668,10 @@ impl App {
         let me = self.clone();
         let add = menu(&apps, "", move |id| {
             let Some(app) = gio::AppInfo::all().into_iter().find(|a| a.id().is_some_and(|x| x == id)) else { return };
-            let icon = app.icon().zip(gdk::Display::default()).and_then(|(icon, screen)| {
-                gtk::IconTheme::for_display(&screen).lookup_by_gicon(&icon, 48, 1, gtk::TextDirection::None, gtk::IconLookupFlags::empty()).file()?.path()
-            });
-            let link = settings::Link { name: app.display_name().into(), app: id.into(), icon: icon.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default() };
+            let link = app_link(&app);
             me.change(|d| {
-                d.links.push(link);
-                if !d.shows("group/links") {
+                list(d, dock).push(link);
+                if !dock && !d.shows("group/links") {
                     let mut left = d.area("modules-left");
                     left.insert(1.min(left.len()), "group/links".into());
                     d.set_area("modules-left", left);
@@ -654,7 +697,7 @@ impl App {
             }));
         }
         column.append(&line);
-        self.pinned(&column);
+        self.pinned(&column, false);
         column.append(&heading("Modules"));
         let grid = gtk::Grid::builder().row_spacing(12).column_spacing(12).column_homogeneous(true).build();
         for (n, (key, title, _)) in AREAS.iter().enumerate() {
@@ -878,6 +921,7 @@ pub fn main() -> glib::ExitCode {
         ["--apply"] => Some(settings::apply(&settings::load(), false)),
         ["--undo"] => Some(settings::undo()),
         ["--set", change] => Some(change.split_once('=').ok_or("Write it like bar_style=islands.".to_owned()).and_then(|(k, v)| settings::set_one(k, v))),
+        ["--light-side", slug] => Some(scheme::make_light(slug)),
         ["--colors-from", picture] => Some(scheme::from_picture(std::path::Path::new(picture))),
         ["--styles"] => {
             let now = settings::load().get("bar_style").to_owned();
@@ -959,7 +1003,7 @@ mod tests {
         let mut all: Vec<_> = pages().collect();
         all.sort();
         all.dedup();
-        assert_eq!((all.len(), pages().count()), (31, 31));
+        assert_eq!((all.len(), pages().count()), (32, 32));
         // Two settings with one name would be confusing in search results
         let mut names: Vec<_> = SCHEMA.iter().map(|s| (s.page, s.label)).collect();
         names.sort();

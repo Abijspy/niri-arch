@@ -20,6 +20,13 @@ if [[ "$(get bar_show)" == overview ]]; then setsid -f "$bin/nr-bar" follow >/de
 pkill -f -u "$UID" '/nr-wallpaper every [0-9]+$' 2>/dev/null
 if [[ "$(get wall_every)" =~ ^[1-9][0-9]*$ ]]; then setsid -f "$bin/nr-wallpaper" every "$(get wall_every)" >/dev/null 2>&1; fi
 
+# The dock follows its settings by itself; this starts or stops it
+if [[ "$(get dock)" == off ]]; then
+    pkill -x -u "$UID" desktop-dock 2>/dev/null
+elif [[ -x "$HOME/.local/bin/desktop-dock" ]]; then
+    setsid -f "$HOME/.local/bin/desktop-dock" >/dev/null 2>&1
+fi
+
 # Alarms, timers and reminders of the bar popup
 pkill -f -u "$UID" '^[^ ]*/desktop-panel --watch$' 2>/dev/null && sleep 0.3
 if [[ -x "$HOME/.local/bin/desktop-panel" ]]; then setsid -f "$HOME/.local/bin/desktop-panel" --watch >/dev/null 2>&1; fi

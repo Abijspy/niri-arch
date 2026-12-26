@@ -122,6 +122,11 @@ impl Panel {
                 }
             });
         }
+        let p = Rc::downgrade(&me);
+        follow_style(move || {
+            add_style(CSS);
+            if let Some(p) = p.upgrade() { p.draw() }
+        });
         let weak = Rc::downgrade(&me);
         glib::timeout_add_local(Duration::from_millis(100), move || {
             let Some(me) = weak.upgrade().filter(|m| m.window.application().is_some()) else { return glib::ControlFlow::Break };
@@ -841,6 +846,12 @@ impl Panel {
             let toggle = switch(*on, move |on| me.act(move || system::bt(&["power", if on { "on" } else { "off" }])));
             b.append(&row("Bluetooth", &beside(&[open("Bluetooth").upcast_ref(), toggle.upcast_ref()]), text));
         }
+        let me = self.clone();
+        b.append(&row("Dark mode", &switch(!settings::light(), move |on| {
+            me.later(move || system::done(system::run(&[root().join("bin/nr-theme").as_os_str(), "mode".as_ref(), if on { "dark" } else { "light" }.as_ref()])), |me, result| {
+                if result.is_err() { me.after(result) }
+            });
+        }), ""));
         if let Some(on) = s.silent {
             let me = self.clone();
             b.append(&row("Do not disturb", &switch(on, move |_| me.act(|| system::done(system::run(&[root().join("bin/nr-dnd").as_os_str(), "toggle".as_ref()])))), ""));
