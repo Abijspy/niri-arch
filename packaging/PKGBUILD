@@ -26,7 +26,9 @@ check() {
 package_niri-arch-apps() {
     pkgdesc="Settings app, dock and calendar popup of the niri-arch desktop"
     depends=(gtk4 gtk4-layer-shell)
-    optdepends=('niri: the desktop these apps are for')
+    optdepends=('niri: the desktop these apps are for'
+                'pacman-contrib: check for updates'
+                'fakeroot: check for updates')
     local name
     for name in desktop-studio desktop-panel desktop-dock; do install -Dm755 "$srcdir/target/release/$name" "$pkgdir/usr/bin/$name"; done
     for name in DesktopStudio DesktopPanel; do

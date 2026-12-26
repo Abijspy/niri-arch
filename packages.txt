@@ -84,6 +84,7 @@ tesseract-data-eng
 
 [system] Update counter and system monitor
 pacman-contrib
+fakeroot
 btop
 pciutils
 

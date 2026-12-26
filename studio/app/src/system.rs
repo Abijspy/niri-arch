@@ -1260,6 +1260,9 @@ pub fn updates() -> Res<Updates> {
     if !have("checkupdates") {
         return Err("Install pacman-contrib to check for updates.".into());
     }
+    if !have("fakeroot") {
+        return Err("Install fakeroot to check for updates. In a terminal: sudo pacman -S fakeroot".into());
+    }
     let helper = ["paru", "yay"].into_iter().find(|h| have(h));
     let mut text = run_with(&["checkupdates"], Run { seconds: 120, ok: &[0, 2], ..Run::default() })?;
     if let Some(helper) = helper {

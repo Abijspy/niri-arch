@@ -2,6 +2,10 @@
 
 A niri desktop for Arch Linux with Waybar, Rofi, an SDDM login theme and settings apps written in Rust.
 
+## New in 1.7.1
+
+- **Fixed:** the Updates page showed "Cannot find the fakeroot binary", and the bar showed no updates, because the installer left out a package
+
 ## New in 1.7.0
 
 - **Blur for single apps:** choose an app and how see-through it is (Look > Effects)

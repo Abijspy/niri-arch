@@ -61,7 +61,8 @@ jobs:
     name: Install on a clean Arch system
     needs: build
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    # Without developer tools, so that a missing package shows up
+    container: archlinux:base
     timeout-minutes: 40
     defaults:
       run:
@@ -93,6 +94,14 @@ jobs:
             head -n1 ~/.config/xdg-terminals.list | grep foot
             [[ "$(xdg-mime query default inode/directory)" == thunar.desktop ]]
             [[ "$(xdg-mime query default x-scheme-handler/https)" == firefox.desktop ]]'
+          # The programs behind the settings pages and the bar
+          for name in fakeroot checkupdates paccache lspci pactl wpctl nmcli bluetoothctl brightnessctl powerprofilesctl \
+            gsettings cliphist satty tesseract wtype wlsunset playerctl btop awk pgrep flock lsblk; do
+            command -v "$name" >/dev/null || { echo "::error::$name is missing after the installation"; exit 1; }
+          done
+          # 0: there are updates, 2: there are none
+          code=0; sudo -Hu tester checkupdates || code=$?
+          [[ $code == 0 || $code == 2 ]]
           sddm-studio --list | grep -i theme | head -n5
       - name: Update, then restore
         run: |
