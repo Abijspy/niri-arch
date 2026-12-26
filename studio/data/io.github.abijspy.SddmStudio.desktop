@@ -4,6 +4,6 @@ Name=SDDM Studio
 GenericName=Login screen settings
 Comment=Change the login screen's theme and settings
 Exec=sddm-studio
-Icon=preferences-desktop-theme
+Icon=io.github.abijspy.SddmStudio
 Categories=Settings;DesktopSettings;
 Keywords=login;greeter;display manager;theme;autologin;

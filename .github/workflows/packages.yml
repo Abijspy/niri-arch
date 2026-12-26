@@ -94,6 +94,7 @@ jobs:
             head -n1 ~/.config/xdg-terminals.list | grep foot
             [[ "$(xdg-mime query default inode/directory)" == thunar.desktop ]]
             [[ "$(xdg-mime query default x-scheme-handler/https)" == firefox.desktop ]]'
+          for name in DesktopStudio SddmStudio; do test -f /usr/share/icons/hicolor/scalable/apps/io.github.abijspy.$name.svg; done
           # The programs behind the settings pages and the bar
           for name in fakeroot checkupdates paccache lspci pactl wpctl nmcli bluetoothctl brightnessctl powerprofilesctl \
             gsettings cliphist satty tesseract wtype wlsunset playerctl btop awk pgrep flock lsblk; do

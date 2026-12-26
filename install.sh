@@ -18,6 +18,7 @@ PKGS=(); PACKAGED=0; BUILD=0
 DESKTOP_ID=io.github.abijspy.DesktopStudio
 PANEL_ID=io.github.abijspy.DesktopPanel
 SDDM_ID=io.github.abijspy.SddmStudio
+ICONS=icons/hicolor/scalable/apps
 DRY=0; PACKAGES=1; SDDM=1; YES=0; ACTION=install
 BROWSER=''; TERMINAL=''; FILES=''; DEFAULTS=''; WITHOUT=(); RESULT=()
 # Only set by the questions. Empty means: leave it as it is.
@@ -244,7 +245,7 @@ install_apps() {
     say "Installing the apps"
     # Older versions put these files there without a package. Only those may be replaced.
     if root pacman -U --needed --noconfirm --overwrite '/usr/bin/sddm-studio' --overwrite '/usr/lib/sddm-studio/*' \
-        --overwrite "/usr/share/applications/$SDDM_ID.desktop" --overwrite '/usr/share/polkit-1/actions/org.sddmstudio.policy' \
+        --overwrite "/usr/share/applications/$SDDM_ID.desktop" --overwrite "/usr/share/$ICONS/$SDDM_ID.svg" --overwrite '/usr/share/polkit-1/actions/org.sddmstudio.policy' \
         --overwrite '/usr/share/sddm/themes/ridgeline/*' "${PKGS[@]}"; then PACKAGED=1; BINS=/usr/bin
     else warn "The packages could not be installed, so the apps are built here"; PKGS=(); build_studio; fi
 }
@@ -307,11 +308,12 @@ copy_config() {
     if (( PACKAGED )); then
         # The shortcuts, the bar and older settings of yours look in ~/.local/bin
         for f in desktop-studio desktop-panel desktop-dock; do run ln -sf "/usr/bin/$f" "$HOME/.local/bin/$f"; done
-        run rm -f "$HOME/.local/share/applications/$PANEL_ID.desktop" "$HOME/.local/share/applications/$DESKTOP_ID.desktop"
+        run rm -f "$HOME/.local/share/applications/$PANEL_ID.desktop" "$HOME/.local/share/applications/$DESKTOP_ID.desktop" "$HOME/.local/share/$ICONS/$DESKTOP_ID.svg"
     else
         run install -m755 "$BINS/desktop-studio" "$HOME/.local/bin/desktop-studio"
         run install -m755 "$BINS/desktop-panel" "$HOME/.local/bin/desktop-panel"
         run install -m755 "$BINS/desktop-dock" "$HOME/.local/bin/desktop-dock"
+        run install -Dm644 "$HERE/studio/data/icons/$DESKTOP_ID.svg" -t "$HOME/.local/share/$ICONS"
         if (( DRY )); then note "[dry run] add Desktop Studio and the calendar to the app menu"; else
             sed "s|^Exec=[^ ]*|Exec=\"$HOME/.local/bin/desktop-panel\"|" "$HERE/studio/data/$PANEL_ID.desktop" >"$HOME/.local/share/applications/$PANEL_ID.desktop"
             sed "s|^Exec=.*|Exec=\"$HOME/.local/bin/desktop-studio\"|" "$HERE/studio/data/$DESKTOP_ID.desktop" >"$HOME/.local/share/applications/$DESKTOP_ID.desktop"
@@ -357,6 +359,7 @@ copy_sddm() {   # without the package
     root install -Dm755 "$BINS/sddm-studio" /usr/bin/sddm-studio
     root install -Dm755 "$BINS/sddm-studio-helper" /usr/lib/sddm-studio/helper
     root install -m644 "$HERE/studio/data/$SDDM_ID.desktop" /usr/share/applications/
+    root install -Dm644 "$HERE/studio/data/icons/$SDDM_ID.svg" -t "/usr/share/$ICONS"
     root install -m644 "$HERE/studio/data/org.sddmstudio.policy" /usr/share/polkit-1/actions/
 }
 
@@ -417,11 +420,11 @@ restore() {
         if command -v pacman >/dev/null && installed "$d"; then root pacman -R --noconfirm "$d" || warn "$d could not be removed"; fi
     done
     run rm -f "$HOME/.local/bin/nr-theme" "$HOME/.local/bin/nr-wallpaper" "$HOME/.local/bin/desktop-studio" "$HOME/.local/bin/desktop-panel" "$HOME/.local/bin/desktop-dock" \
-        "$HOME/.local/share/applications/$PANEL_ID.desktop" "$HOME/.local/share/applications/$DESKTOP_ID.desktop"
+        "$HOME/.local/share/applications/$PANEL_ID.desktop" "$HOME/.local/share/applications/$DESKTOP_ID.desktop" "$HOME/.local/share/$ICONS/$DESKTOP_ID.svg"
     if (( SDDM )); then
         say "Removing the SDDM theme and SDDM Studio"
         root rm -rf /usr/share/sddm/themes/ridgeline /usr/lib/sddm-studio
-        root rm -f /etc/sddm.conf.d/zz-sddm-studio.conf /usr/bin/sddm-studio "/usr/share/applications/$SDDM_ID.desktop" \
+        root rm -f /etc/sddm.conf.d/zz-sddm-studio.conf /usr/bin/sddm-studio "/usr/share/applications/$SDDM_ID.desktop" "/usr/share/$ICONS/$SDDM_ID.svg" \
             /usr/share/polkit-1/actions/org.sddmstudio.policy
     fi
     say "Done. Installed packages and enabled services were left as they are."

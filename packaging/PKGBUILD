@@ -34,6 +34,7 @@ package_niri-arch-apps() {
     for name in DesktopStudio DesktopPanel; do
         install -Dm644 "$_repo/studio/data/io.github.abijspy.$name.desktop" "$pkgdir/usr/share/applications/io.github.abijspy.$name.desktop"
     done
+    install -Dm644 "$_repo/studio/data/icons/io.github.abijspy.DesktopStudio.svg" -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
     install -Dm644 "$_repo/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
 
@@ -43,6 +44,7 @@ package_niri-arch-sddm() {
     install -Dm755 "$srcdir/target/release/sddm-studio" "$pkgdir/usr/bin/sddm-studio"
     install -Dm755 "$srcdir/target/release/sddm-studio-helper" "$pkgdir/usr/lib/sddm-studio/helper"
     install -Dm644 "$_repo/studio/data/io.github.abijspy.SddmStudio.desktop" "$pkgdir/usr/share/applications/io.github.abijspy.SddmStudio.desktop"
+    install -Dm644 "$_repo/studio/data/icons/io.github.abijspy.SddmStudio.svg" -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
     install -Dm644 "$_repo/studio/data/org.sddmstudio.policy" "$pkgdir/usr/share/polkit-1/actions/org.sddmstudio.policy"
     install -d "$pkgdir/usr/share/sddm/themes"
     cp -r "$_repo/sddm-theme" "$pkgdir/usr/share/sddm/themes/ridgeline"

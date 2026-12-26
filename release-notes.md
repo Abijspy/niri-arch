@@ -5,6 +5,7 @@ A niri desktop for Arch Linux with Waybar, Rofi, an SDDM login theme and setting
 ## New in 1.7.1
 
 - **Fixed:** the Updates page showed "Cannot find the fakeroot binary", and the bar showed no updates, because the installer left out a package
+- **Icons** for Desktop Studio and SDDM Studio
 
 ## New in 1.7.0
 
