@@ -215,6 +215,8 @@ sudo rm /etc/sddm.conf.d/zz-sddm-studio.conf
 sudo systemctl restart sddm
 ```
 
+What changed in each version is in [release-notes.md](release-notes.md).
+
 ## Developing
 
 ```sh
