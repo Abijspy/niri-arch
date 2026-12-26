@@ -1,0 +1,49 @@
+# Maintainer: Abijspy <https://github.com/Abijspy/niri-arch>
+# Builds from this checkout: cd packaging && makepkg -s
+# shellcheck shell=bash disable=SC2034,SC2128,SC2154,SC2164
+pkgbase=niri-arch
+pkgname=(niri-arch-apps niri-arch-sddm)
+_repo="$(cd "${startdir:-.}/.." && pwd)"
+pkgver="$(sed -n 's/^version = "\(.*\)"/\1/p' "$_repo/studio/Cargo.toml" | head -n1)"
+pkgrel=1
+arch=(x86_64)
+url="https://github.com/Abijspy/niri-arch"
+license=(MIT)
+makedepends=(rust pkgconf gtk4 gtk4-layer-shell)
+options=(!debug !lto)
+
+build() {
+    cd "$_repo/studio"
+    cargo build --release --locked --target-dir "$srcdir/target"
+}
+
+check() {
+    # With niri installed this also checks every setting against it
+    cd "$_repo/studio"
+    cargo test --release --locked --target-dir "$srcdir/target"
+}
+
+package_niri-arch-apps() {
+    pkgdesc="Settings app, dock and calendar popup of the niri-arch desktop"
+    depends=(gtk4 gtk4-layer-shell)
+    optdepends=('niri: the desktop these apps are for')
+    local name
+    for name in desktop-studio desktop-panel desktop-dock; do install -Dm755 "$srcdir/target/release/$name" "$pkgdir/usr/bin/$name"; done
+    for name in DesktopStudio DesktopPanel; do
+        install -Dm644 "$_repo/studio/data/io.github.abijspy.$name.desktop" "$pkgdir/usr/share/applications/io.github.abijspy.$name.desktop"
+    done
+    install -Dm644 "$_repo/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+package_niri-arch-sddm() {
+    pkgdesc="Ridgeline login theme for SDDM, and SDDM Studio to change it"
+    depends=(gtk4 polkit sddm qt6-declarative qt6-svg qt6-virtualkeyboard)
+    install -Dm755 "$srcdir/target/release/sddm-studio" "$pkgdir/usr/bin/sddm-studio"
+    install -Dm755 "$srcdir/target/release/sddm-studio-helper" "$pkgdir/usr/lib/sddm-studio/helper"
+    install -Dm644 "$_repo/studio/data/io.github.abijspy.SddmStudio.desktop" "$pkgdir/usr/share/applications/io.github.abijspy.SddmStudio.desktop"
+    install -Dm644 "$_repo/studio/data/org.sddmstudio.policy" "$pkgdir/usr/share/polkit-1/actions/org.sddmstudio.policy"
+    install -d "$pkgdir/usr/share/sddm/themes"
+    cp -r "$_repo/sddm-theme" "$pkgdir/usr/share/sddm/themes/ridgeline"
+    chmod -R u=rwX,go=rX "$pkgdir/usr/share/sddm/themes/ridgeline"
+    install -Dm644 "$_repo/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

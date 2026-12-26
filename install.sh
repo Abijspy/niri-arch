@@ -12,6 +12,9 @@ KEEP=(niri/local.kdl waybar/local.jsonc waybar/local.css rofi/local.rasi kitty/l
 THEME=""
 BUILD_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/niri-arch-build"
 BINS=""
+URL=https://github.com/Abijspy/niri-arch
+VERSION="$(awk -F'"' '/^version = /{ print $2; exit }' "$HERE/studio/Cargo.toml")"
+PKGS=(); PACKAGED=0; BUILD=0
 DESKTOP_ID=io.github.abijspy.DesktopStudio
 PANEL_ID=io.github.abijspy.DesktopPanel
 SDDM_ID=io.github.abijspy.SddmStudio
@@ -37,6 +40,7 @@ Without options it asks what you want, step by step, and changes nothing before 
   --without GROUP   leave out a group of packages; can be repeated. The groups are in
                     packages.txt: looks, sound, network, bluetooth, laptop, tools,
                     pictures, system
+  --build           build the apps here instead of using the ready-built packages
   --no-packages     only copy files, install nothing with pacman
   --no-sddm         leave the login screen alone
   --dry-run         show what would happen, change nothing
@@ -53,6 +57,7 @@ while (( $# )); do
         --terminal) TERMINAL="${2:-}"; DEFAULTS+=" terminal"; shift ;;
         --files) FILES="${2:-}"; DEFAULTS+=" files"; shift ;;
         --without) WITHOUT+=("${2:-}"); shift ;;
+        --build) BUILD=1 ;;
         --no-packages) PACKAGES=0 ;;
         --no-sddm) SDDM=0 ;;
         --yes) YES=1 ;;
@@ -122,7 +127,7 @@ choose_packages() { # required-only?
     local name group
     WANTED=("${GROUP_PACKAGES[required]}"); SKIPPED=()
     read -ra WANTED <<<"${WANTED[0]}"
-    if [[ ! -x "$HERE/prebuilt/desktop-dock" ]]; then
+    if (( ! ${#PKGS[@]} )) && { (( BUILD )) || [[ ! -x "$HERE/prebuilt/desktop-dock" ]]; }; then
         # rustup already provides Rust, and the rust package conflicts with it
         for name in ${GROUP_PACKAGES[build]}; do
             if [[ "$name" == rust ]] && command -v cargo >/dev/null; then continue; fi
@@ -191,10 +196,62 @@ install_packages() {
 }
 
 # ---------- Desktop Studio and SDDM Studio ----------
+# GitHub Actions builds these as Arch packages. They are in the release archive (packages/) and on
+# the releases page. Fills PKGS, or leaves it empty: then the apps are built here.
+find_apps() {
+    local names=(niri-arch-apps) name file dir="$BUILD_DIR/packages/$VERSION" files=()
+    if (( SDDM )); then names+=(niri-arch-sddm); fi
+    (( ! BUILD )) || return 0
+    if [[ "$(uname -m)" != x86_64 ]]; then return 0; fi
+    say "Getting the apps"
+    for name in "${names[@]}"; do
+        file="$HERE/packages/$name-$VERSION-1-x86_64.pkg.tar.zst"
+        if [[ -f "$file" ]]; then files+=("$file"); fi
+    done
+    if (( ${#files[@]} == ${#names[@]} )); then PKGS=("${files[@]}"); note "Version $VERSION, from this folder"; return 0; fi
+    if [[ -d "$HERE/.git" ]] && git -C "$HERE" rev-parse -q --verify "v$VERSION" &>/dev/null && ! git -C "$HERE" diff --quiet "v$VERSION" -- studio sddm-theme; then
+        note "This copy is newer than the released $VERSION, so the apps are built here"; return 0
+    fi
+    files=()
+    if (( DRY )); then
+        if curl -fsIL -o /dev/null "$URL/releases/download/v$VERSION/SHA256SUMS" 2>/dev/null; then
+            note "[dry run] download ${names[*]} $VERSION"; PKGS=("${names[@]}")
+        else note "Version $VERSION has no ready-built packages online, so the apps would be built here"; fi
+        return 0
+    fi
+    mkdir -p "$dir"
+    if ! curl -fsSL --retry 2 -o "$dir/SHA256SUMS" "$URL/releases/download/v$VERSION/SHA256SUMS" 2>/dev/null; then
+        note "Version $VERSION has no ready-built packages online, so the apps are built here"; return 0
+    fi
+    for name in "${names[@]}"; do
+        file="$name-$VERSION-1-x86_64.pkg.tar.zst"
+        note "Downloading $file"
+        # The second try is for a broken file from an earlier download
+        if ! right_file "$dir" "$file"; then
+            curl -fL --retry 2 -# -o "$dir/$file" "$URL/releases/download/v$VERSION/$file" || true
+            if ! right_file "$dir" "$file"; then rm -f "$dir/$file"; warn "$file could not be downloaded correctly, so the apps are built here"; return 0; fi
+        fi
+        files+=("$dir/$file")
+    done
+    PKGS=("${files[@]}")
+}
+right_file() { # folder file
+    local sum
+    sum="$(awk -v f="$2" '$2 == f { print $1 }' "$1/SHA256SUMS")"
+    [[ -f "$1/$2" && -n "$sum" && "$(sha256sum <"$1/$2")" == "$sum  -" ]]
+}
+install_apps() {
+    say "Installing the apps"
+    # Older versions put these files there without a package. Only those may be replaced.
+    if root pacman -U --needed --noconfirm --overwrite '/usr/bin/sddm-studio' --overwrite '/usr/lib/sddm-studio/*' \
+        --overwrite "/usr/share/applications/$SDDM_ID.desktop" --overwrite '/usr/share/polkit-1/actions/org.sddmstudio.policy' \
+        --overwrite '/usr/share/sddm/themes/ridgeline/*' "${PKGS[@]}"; then PACKAGED=1; BINS=/usr/bin
+    else warn "The packages could not be installed, so the apps are built here"; PKGS=(); build_studio; fi
+}
 prebuilt_works() { [[ -x "$HERE/prebuilt/desktop-dock" && -x "$HERE/prebuilt/desktop-studio" ]] && "$HERE/prebuilt/desktop-studio" --version &>/dev/null; }
 
 build_studio() {
-    if prebuilt_works; then
+    if (( ! BUILD )) && prebuilt_works; then
         BINS="$HERE/prebuilt"
         return
     fi
@@ -247,12 +304,18 @@ copy_config() {
     rm -rf "$saved"
     run mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
     run rm -f "$HOME/.local/bin/desktop-studio" "$HOME/.local/bin/desktop-panel" "$HOME/.local/bin/desktop-dock" "$HOME/.local/share/applications/desktop-studio.desktop"
-    run install -m755 "$BINS/desktop-studio" "$HOME/.local/bin/desktop-studio"
-    run install -m755 "$BINS/desktop-panel" "$HOME/.local/bin/desktop-panel"
-    run install -m755 "$BINS/desktop-dock" "$HOME/.local/bin/desktop-dock"
-    if (( DRY )); then note "[dry run] add Desktop Studio and the calendar to the app menu"; else
-        sed "s|^Exec=[^ ]*|Exec=\"$HOME/.local/bin/desktop-panel\"|" "$HERE/studio/data/$PANEL_ID.desktop" >"$HOME/.local/share/applications/$PANEL_ID.desktop"
-        sed "s|^Exec=.*|Exec=\"$HOME/.local/bin/desktop-studio\"|" "$HERE/studio/data/$DESKTOP_ID.desktop" >"$HOME/.local/share/applications/$DESKTOP_ID.desktop"
+    if (( PACKAGED )); then
+        # The shortcuts, the bar and older settings of yours look in ~/.local/bin
+        for f in desktop-studio desktop-panel desktop-dock; do run ln -sf "/usr/bin/$f" "$HOME/.local/bin/$f"; done
+        run rm -f "$HOME/.local/share/applications/$PANEL_ID.desktop" "$HOME/.local/share/applications/$DESKTOP_ID.desktop"
+    else
+        run install -m755 "$BINS/desktop-studio" "$HOME/.local/bin/desktop-studio"
+        run install -m755 "$BINS/desktop-panel" "$HOME/.local/bin/desktop-panel"
+        run install -m755 "$BINS/desktop-dock" "$HOME/.local/bin/desktop-dock"
+        if (( DRY )); then note "[dry run] add Desktop Studio and the calendar to the app menu"; else
+            sed "s|^Exec=[^ ]*|Exec=\"$HOME/.local/bin/desktop-panel\"|" "$HERE/studio/data/$PANEL_ID.desktop" >"$HOME/.local/share/applications/$PANEL_ID.desktop"
+            sed "s|^Exec=.*|Exec=\"$HOME/.local/bin/desktop-studio\"|" "$HERE/studio/data/$DESKTOP_ID.desktop" >"$HOME/.local/share/applications/$DESKTOP_ID.desktop"
+        fi
     fi
     for f in nr-theme nr-wallpaper; do run ln -sf "$CONF/niri-arch/bin/$f" "$HOME/.local/bin/$f"; done
     if [[ -f "$STATE/theme" && -e "$STATE/wallpaper" && "$(cat "$STATE/theme")" == "$THEME" ]]; then
@@ -272,8 +335,7 @@ copy_config() {
 }
 
 # ---------- login screen ----------
-install_sddm() {
-    say "Installing the SDDM theme and SDDM Studio"
+copy_sddm() {   # without the package
     root rm -rf /usr/share/sddm/themes/ridgeline.new
     root mkdir -p /usr/share/sddm/themes /usr/share/applications /usr/share/polkit-1/actions /etc/sddm.conf.d
     root cp -r "$HERE/sddm-theme" /usr/share/sddm/themes/ridgeline.new
@@ -296,6 +358,12 @@ install_sddm() {
     root install -Dm755 "$BINS/sddm-studio-helper" /usr/lib/sddm-studio/helper
     root install -m644 "$HERE/studio/data/$SDDM_ID.desktop" /usr/share/applications/
     root install -m644 "$HERE/studio/data/org.sddmstudio.policy" /usr/share/polkit-1/actions/
+}
+
+install_sddm() {
+    say "Installing the SDDM theme and SDDM Studio"
+    root mkdir -p /etc/sddm.conf.d
+    if (( ! PACKAGED )); then copy_sddm; fi
     local LOGIN_COLORS="$THEME"
     [[ -f "$HERE/sddm-theme/presets/$THEME.conf" ]] || LOGIN_COLORS=catppuccin-mocha
 
@@ -343,6 +411,10 @@ restore() {
     for d in "${DIRS[@]}"; do
         run rm -rf -- "${CONF:?}/$d"
         if [[ -e "$first/$d" || -L "$first/$d" ]]; then run cp -a "$first/$d" "$CONF/"; note "$d"; fi
+    done
+    for d in niri-arch-apps niri-arch-sddm; do
+        if [[ "$d" == niri-arch-sddm ]] && (( ! SDDM )); then continue; fi
+        if command -v pacman >/dev/null && installed "$d"; then root pacman -R --noconfirm "$d" || warn "$d could not be removed"; fi
     done
     run rm -f "$HOME/.local/bin/nr-theme" "$HOME/.local/bin/nr-wallpaper" "$HOME/.local/bin/desktop-studio" "$HOME/.local/bin/desktop-panel" "$HOME/.local/bin/desktop-dock" \
         "$HOME/.local/share/applications/$PANEL_ID.desktop" "$HOME/.local/share/applications/$DESKTOP_ID.desktop"
@@ -494,8 +566,8 @@ if (( ASK )); then questions; if [[ "$ACTION" == restore ]]; then restore; exit 
 elif (( ! YES && ! DRY )); then die "This isn't a terminal, so nothing can be asked. Use --yes, or --help for more."
 else last_time; fi
 if (( PACKAGES || SDDM )); then get_sudo; fi
-if (( PACKAGES )); then install_packages; fi
-build_studio
+if (( PACKAGES )); then find_apps; install_packages; fi
+if (( ${#PKGS[@]} )); then install_apps; else build_studio; fi
 backup
 copy_config
 choices

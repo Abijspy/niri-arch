@@ -36,7 +36,9 @@ Restart and choose **Niri** on the login screen. Needs niri 26.04 or newer, for 
 
 **Without questions:** `./install.sh --yes`. With `--dry-run` it only shows the steps. `./install.sh --help` lists all options, for example `--without bluetooth`.
 
-From a git clone, the installer first builds the apps, which takes a few minutes. The `niri-arch.tar.gz` archive has them ready-built.
+**The apps come as Arch packages:** `niri-arch-apps` (Desktop Studio, dock, calendar popup) and `niri-arch-sddm` (login theme, SDDM Studio). GitHub builds them, and pacman knows them like any other package. The installer takes them from the `packages` folder of `niri-arch.tar.gz`, or downloads them from the [releases page](https://github.com/Abijspy/niri-arch/releases) and checks their checksums. If there are none for this version, or with `--build`, it builds the apps on your computer, which takes a few minutes.
+
+To update later, get the new version and run `./install.sh` again: `pacman -Syu` alone doesn't know about new releases.
 
 ## Shortcuts
 
@@ -218,6 +220,8 @@ sudo systemctl restart sddm
 What changed in each version is in [release-notes.md](release-notes.md).
 
 ## Developing
+
+`.github/workflows/packages.yml` builds the packages on every push and tries the installer on a clean Arch system. To publish a release: raise the version in `studio/Cargo.toml`, add it to `release-notes.md`, then on GitHub open **Actions > Packages > Run workflow** and tick **Publish**. To build the packages yourself: `cd packaging && makepkg -s`.
 
 ```sh
 cd studio

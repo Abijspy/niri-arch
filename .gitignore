@@ -1,2 +1,6 @@
 target/
 prebuilt/
+packages/
+*.pkg.tar.zst
+packaging/src/
+packaging/pkg/

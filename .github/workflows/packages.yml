@@ -1,0 +1,139 @@
+# Every push: build the Arch packages and try the installer with them on a clean Arch system.
+# A release is only made when you ask for one: Actions > Packages > Run workflow > tick "Publish",
+# or push a tag such as v1.7.0.
+name: Packages
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish these packages as a GitHub release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+
+jobs:
+  build:
+    name: Build the packages
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install what the build needs
+        run: pacman -Syu --noconfirm --needed git rust pkgconf gtk4 gtk4-layer-shell niri namcap
+      - uses: actions/checkout@v7
+      - name: Are all packages of the installer in Arch?
+        run: |
+          missing=0
+          source <(grep -E '^(TERMINALS|MANAGERS|BROWSERS)=' installer/questions.sh)
+          for name in $(sed 's/#.*//' packages.txt | grep -v '^\[') "${TERMINALS[@]}" "${MANAGERS[@]}" "${BROWSERS[@]}"; do
+            [[ "$name" != none ]] || continue
+            pacman -Si "$name" >/dev/null 2>&1 || { echo "::error::$name is not in Arch's repositories"; missing=1; }
+          done
+          exit $missing
+      - name: Build and test
+        run: |
+          useradd -m builder
+          chown -R builder: .
+          cd packaging
+          sudo -Hu builder makepkg --noconfirm
+          namcap ./*.pkg.tar.zst || true
+          mkdir ../packages && mv ./*.pkg.tar.zst ../packages/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: packages/
+          if-no-files-found: error
+
+  install:
+    name: Install on a clean Arch system
+    needs: build
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: pacman -Syu --noconfirm --needed git sudo
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: packages
+      - name: Install
+        run: |
+          useradd -m -G wheel tester
+          echo 'tester ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/tester
+          chown -R tester: .
+          # Empty answers take pacman's defaults
+          sudo -Hu tester bash -c 'yes "" | ./install.sh --yes --terminal foot --files thunar --browser firefox' | tee /tmp/install.log
+      - name: Check the result
+        run: |
+          pacman -Q niri-arch-apps niri-arch-sddm foot thunar firefox
+          pacman -Qkk niri-arch-apps niri-arch-sddm
+          if grep -E 'Building the apps|Missing' /tmp/install.log; then echo "::error::The packages were not used, or something is missing"; exit 1; fi
+          sudo -Hu tester bash -c '
+            set -e; cd
+            niri validate
+            for name in desktop-studio desktop-panel desktop-dock; do [[ "$(readlink -f ~/.local/bin/$name)" == /usr/bin/$name ]]; done
+            ~/.local/bin/desktop-studio --version
+            head -n1 ~/.config/xdg-terminals.list | grep foot
+            [[ "$(xdg-mime query default inode/directory)" == thunar.desktop ]]
+            [[ "$(xdg-mime query default x-scheme-handler/https)" == firefox.desktop ]]'
+          sddm-studio --list | grep -i theme | head -n5
+      - name: Update, then restore
+        run: |
+          sudo -Hu tester bash -c 'yes "" | ./install.sh --yes'
+          sudo -Hu tester niri validate -c /home/tester/.config/niri/config.kdl
+          sudo -Hu tester ./install.sh --yes --restore
+          if pacman -Q niri-arch-apps niri-arch-sddm; then exit 1; fi
+          [[ ! -e /usr/share/sddm/themes/ridgeline && ! -e /home/tester/.local/bin/desktop-studio ]]
+
+  release:
+    name: Publish the release
+    needs: [build, install]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: packages
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' studio/Cargo.toml | head -n1)"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but studio/Cargo.toml says $version"; exit 1
+          fi
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "::error::v$version is already released. Raise the version in studio/Cargo.toml first."; exit 1
+          fi
+          mkdir -p out/niri-arch
+          git archive HEAD | tar x -C out/niri-arch
+          cp -r packages out/niri-arch/
+          tar czf out/niri-arch.tar.gz -C out niri-arch
+          cp packages/*.pkg.tar.zst out/
+          cd out
+          sha256sum -- *.pkg.tar.zst niri-arch.tar.gz >SHA256SUMS
+          # Only this version's part of the notes, and how to install
+          awk -v v="## New in $version" '/^## /{ on = ($0 == v || $0 == "## Install or update" || $0 == "## Not tested yet") } on' ../release-notes.md >notes.md
+          gh release create "v$version" --target "$GITHUB_SHA" --title "niri-arch $version" --notes-file notes.md \
+            ./*.pkg.tar.zst niri-arch.tar.gz SHA256SUMS
