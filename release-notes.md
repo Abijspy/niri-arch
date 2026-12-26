@@ -6,6 +6,7 @@ A niri desktop for Arch Linux with Waybar, Rofi, an SDDM login theme and setting
 
 - **Blur for single apps:** choose an app and how see-through it is (Look > Effects)
 - **The installer asks for your terminal, file manager and web browser** and sets them as default
+- **Arch packages:** GitHub builds the apps and the login theme as `niri-arch-apps` and `niri-arch-sddm`, and the installer installs them with pacman
 - **More niri settings:** panel rules, layout and own resolution per monitor, gradient borders, looks for opening and closing windows, and an Advanced page for graphics problems
 
 ## New in 1.6.0
@@ -53,15 +54,14 @@ A niri desktop for Arch Linux with Waybar, Rofi, an SDDM login theme and setting
 Needs Arch Linux (x86_64) and niri 26.04 or newer. Download `niri-arch.tar.gz` from the [releases page](https://github.com/Abijspy/niri-arch/releases) if it is there; it has the apps ready-built. Or clone this repository, and the installer builds them.
 
 ```sh
-sha256sum -c niri-arch.tar.gz.sha256    # optional
 tar xf niri-arch.tar.gz
 cd niri-arch
 ./install.sh
 ```
 
 The installer backs up your current config first and keeps your own settings. `./install.sh --restore` goes back.
-The "Source code" files that GitHub adds have no ready-built apps, so the installer builds them, which takes a few minutes.
+`SHA256SUMS` has the checksums of all files. The two `.pkg.tar.zst` files are the same packages that are in the archive; from a git clone, the installer downloads them by itself.
 
 ## Not tested yet
 
-Tested in a nested niri session, not on a full Arch install. Still unchecked: package installation, a real SDDM login, the password popup, live weather, a real battery and the alarm sound.
+GitHub installs, updates and removes everything on a clean Arch system for each version, and the desktop was tested in a nested niri session. Still unchecked on a real computer: the SDDM login, the password popup, Wi-Fi, Bluetooth and battery, more than one monitor, live weather and the alarm sound.

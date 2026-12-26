@@ -101,6 +101,16 @@ jobs:
           sudo -Hu tester ./install.sh --yes --restore
           if pacman -Q niri-arch-apps niri-arch-sddm; then exit 1; fi
           [[ ! -e /usr/share/sddm/themes/ridgeline && ! -e /home/tester/.local/bin/desktop-studio ]]
+      - name: Switch from an older install without packages
+        run: |
+          # Files that version 1.6 and older put there, with settings of the user's own
+          mkdir -p /usr/share/sddm/themes/ridgeline /usr/lib/sddm-studio
+          echo old | tee /usr/bin/sddm-studio /usr/lib/sddm-studio/helper /usr/share/sddm/themes/ridgeline/Main.qml >/dev/null
+          printf '[General]\nClockFormat=HH:mm\n' >/usr/share/sddm/themes/ridgeline/theme.conf.user
+          sudo -Hu tester bash -c 'mkdir -p ~/.local/bin && echo old >~/.local/bin/desktop-studio && yes "" | ./install.sh --yes'
+          pacman -Qkk niri-arch-apps niri-arch-sddm
+          grep ClockFormat /usr/share/sddm/themes/ridgeline/theme.conf.user
+          sudo -Hu tester bash -c '~/.local/bin/desktop-studio --version'
 
   release:
     name: Publish the release
