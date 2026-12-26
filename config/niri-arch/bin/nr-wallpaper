@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Set the wallpaper, plus a blurred copy for the overview and lock screen.
-#   nr-wallpaper set FILE | restore | pick | random
+#   nr-wallpaper set FILE | restore | pick | random | every MINUTES
 set -euo pipefail
 
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/niri-arch"
@@ -42,6 +42,8 @@ set_wall() {
     ln -sfn "$file" "$STATE/wallpaper"
     make_blur "$file"
     show "${2:-grow}"
+    # The theme "From wallpaper" follows the picture
+    if [[ "$(cat "$STATE/theme" 2>/dev/null)" == my-wallpaper ]]; then "$(dirname "$(readlink -f "$0")")/nr-theme" set my-wallpaper --keep-wallpaper; fi
 }
 
 case "${1:-}" in
@@ -54,12 +56,18 @@ case "${1:-}" in
             [[ -f "$BLUR" ]] || make_blur "$STATE/wallpaper"
             show none
         fi ;;
-    random) file="$(find_all | shuf -n1)"; [[ -z "$file" ]] || set_wall "$file" ;;
+    random) # another one than now
+        now="$(readlink -f "$STATE/wallpaper" || true)"
+        file="$(find_all | while read -r f; do [[ "$(readlink -f "$f")" == "$now" ]] || echo "$f"; done | shuf -n1)"
+        [[ -z "$file" ]] || set_wall "$file" ;;
+    every)
+        [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || { echo "usage: nr-wallpaper every MINUTES" >&2; exit 1; }
+        while sleep "$(( $2 * 60 ))"; do "$0" random || true; done ;;
     pick)
         mapfile -t files < <(find_all)
         index="$(for f in "${files[@]}"; do
             b="$(basename "$f")"; printf '%s\0icon\x1f%s\n' "${b%.*}" "$f"
         done | rofi -dmenu -i -p Wallpaper -format i -theme gallery)" || exit 0
         [[ "$index" =~ ^[0-9]+$ ]] && set_wall "${files[$index]}" ;;
-    *) echo "usage: nr-wallpaper set FILE | restore | pick | random"; exit 1 ;;
+    *) echo "usage: nr-wallpaper set FILE | restore | pick | random | every MINUTES"; exit 1 ;;
 esac

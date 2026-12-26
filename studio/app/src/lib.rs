@@ -4,6 +4,7 @@ pub mod clock;
 pub mod desktop;
 pub mod live;
 pub mod panel;
+pub mod scheme;
 pub mod sddm;
 pub mod sddm_window;
 pub mod settings;

@@ -1,4 +1,5 @@
 //! The Desktop Studio window: saved settings, colors, monitors, shortcuts and bar modules.
+use crate::scheme;
 use crate::settings::{self, Data, Kind, Screen, AREAS, MODULES, SCHEMA};
 use crate::system::{have, home, root, run_with, start, state_dir, Run};
 use crate::ui::*;
@@ -119,6 +120,15 @@ impl App {
                 w.close();
             });
             glib::Propagation::Stop
+        });
+        // Another window or a shortcut may have changed something meanwhile
+        let a = Rc::downgrade(&me);
+        me.ui.window.connect_is_active_notify(move |w| {
+            if let Some(a) = a.upgrade().filter(|a| w.is_active() && !a.dirty() && !a.page.borrow().is_empty()) {
+                if settings::load() != *a.saved.borrow() {
+                    a.reload("");
+                }
+            }
         });
         me.build_search();
         me
@@ -271,6 +281,7 @@ impl App {
             Kind::Text => entry(&now, "", 300, set).upcast(),
             Kind::Font => font(&now, false, set).upcast(),
             Kind::Cursor => menu(&same(settings::cursor_themes()), &now, set).upcast(),
+            Kind::Style => menu(&settings::styles(), &now, set).upcast(),
             Kind::Choice(all) => menu(&same(all.iter().copied()), &now, set).upcast(),
         }
     }
@@ -329,13 +340,20 @@ impl App {
         let (now, all) = (settings::current_palette(), settings::palettes());
         let themes = cards();
         for (slug, colors) in &all {
-            let picture = Some(root().join(format!("wallpapers/{slug}.jpg"))).filter(|p| p.is_file());
+            let picture = if slug == scheme::SLUG { state_dir().join("niri-arch/wallpaper") } else { root().join(format!("wallpapers/{slug}.jpg")) };
+            let picture = Some(picture).filter(|p| p.is_file());
             let dots: Vec<String> = ["base", "surface", "accent", "accent2", "red", "green", "blue"].iter().filter_map(|k| colors.get(*k).cloned()).collect();
             add_card(&themes, colors.get("name").unwrap_or(slug), slug, picture, &dots, *slug == now);
         }
         let me = self.clone();
         themes.connect_child_activated(move |_, c| me.pick_theme(&c.widget_name(), false));
         column.append(&themes);
+        let me = self.clone();
+        let follow = switch(now == scheme::SLUG, move |on| {
+            // Off keeps the colors but stops them from changing
+            if on { me.pick_theme(scheme::SLUG, true) } else { me.freeze_theme() }
+        });
+        column.append(&row("Colors from the wallpaper", &follow, "Makes a theme from the picture, and a new one whenever the picture changes."));
 
         column.append(&heading("Wallpaper"));
         let walls = cards();
@@ -362,6 +380,11 @@ impl App {
             });
         });
         column.append(&below(&[other.upcast_ref()]));
+        let every = settings::setting("wall_every");
+        let Kind::Choice(times) = every.kind else { unreachable!() };
+        let me = self.clone();
+        let time = menu(&same(times.iter().copied()), self.data.borrow().get(every.key), move |v| me.set_now(every.key, v));
+        column.append(&row(every.label, &time, every.help));
 
         if let Some(colors) = all.get(&now) {
             column.append(&heading("Make your own theme"));
@@ -385,6 +408,26 @@ impl App {
             column.append(&below(&[save.upcast_ref()]));
         }
         area
+    }
+    /// Keep today's wallpaper colors as an ordinary theme.
+    fn freeze_theme(self: &Rc<Self>) {
+        let all = settings::palettes();
+        let colors: Vec<_> = COLOR_NAMES.iter().filter_map(|(k, _)| Some((k.to_string(), all.get(scheme::SLUG)?.get(*k)?.clone()))).collect();
+        match settings::save_palette("My colors", &colors) {
+            Ok(slug) => self.pick_theme(&slug, true),
+            Err(text) => problem(&self.ui.window, "That didn't work", &text),
+        }
+    }
+    /// For settings that apply right away. Unsaved changes elsewhere stay unsaved.
+    fn set_now(self: &Rc<Self>, key: &'static str, value: &str) {
+        let value = value.to_owned();
+        self.data.borrow_mut().set(key, &value);
+        self.saved.borrow_mut().set(key, &value);
+        let me = self.clone();
+        work(move || settings::set_one(key, &value), move |done| match done {
+            Ok(()) => me.refresh(),
+            Err(text) => problem(&me.ui.window, "That didn't work", &text),
+        });
     }
     fn tool(self: &Rc<Self>, command: &[&str], then: impl FnOnce(&Rc<App>) + 'static) {
         self.ui.status.set_text("Working…");
@@ -554,13 +597,66 @@ impl App {
         target.connect_leave(move |_| w.remove_css_class("drop"));
         on.add_controller(target);
     }
+    fn pinned(self: &Rc<Self>, column: &gtk::Box) {
+        column.append(&heading("Pinned apps"));
+        let links = self.data.borrow().links.clone();
+        for (i, link) in links.iter().enumerate() {
+            let (a, c) = (self.clone(), self.clone());
+            let up = flat("Move left", move || {
+                a.change(|d| d.links.swap(i, i - 1));
+                a.redraw_soon();
+            });
+            up.set_sensitive(i > 0);
+            let remove = flat("Remove", move || {
+                c.change(|d| drop(d.links.remove(i)));
+                c.redraw_soon();
+            });
+            let picture = gtk::Image::builder().pixel_size(24).build();
+            picture.set_from_file(Some(&link.icon));
+            column.append(&row(&link.name, &beside(&[picture.upcast_ref(), up.upcast_ref(), remove.upcast_ref()]), ""));
+        }
+        let mut apps: Vec<(String, String)> = gio::AppInfo::all().iter().filter(|a| a.should_show()).filter_map(|a| Some((a.id()?.to_string(), a.display_name().to_string()))).collect();
+        apps.retain(|a| !links.iter().any(|l| l.app == a.0));
+        apps.sort_by_key(|a| a.1.to_lowercase());
+        apps.insert(0, (String::new(), "Pin an app…".into()));
+        let me = self.clone();
+        let add = menu(&apps, "", move |id| {
+            let Some(app) = gio::AppInfo::all().into_iter().find(|a| a.id().is_some_and(|x| x == id)) else { return };
+            let icon = app.icon().zip(gdk::Display::default()).and_then(|(icon, screen)| {
+                gtk::IconTheme::for_display(&screen).lookup_by_gicon(&icon, 48, 1, gtk::TextDirection::None, gtk::IconLookupFlags::empty()).file()?.path()
+            });
+            let link = settings::Link { name: app.display_name().into(), app: id.into(), icon: icon.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default() };
+            me.change(|d| {
+                d.links.push(link);
+                if !d.shows("group/links") {
+                    let mut left = d.area("modules-left");
+                    left.insert(1.min(left.len()), "group/links".into());
+                    d.set_area("modules-left", left);
+                }
+            });
+            me.redraw_soon();
+        });
+        add.set_halign(gtk::Align::Start);
+        column.append(&add);
+    }
     fn modules_page(self: &Rc<Self>) -> gtk::ScrolledWindow {
         let (area, column) = page(
             "Bar modules",
-            "Drag modules to move them. With the keyboard, Alt+Up and Alt+Down reorder and Delete removes. The two groups are the rounded blocks; place them like any other module.",
+            "Drag modules to move them. With the keyboard, Alt+Up and Alt+Down reorder and Delete removes. The groups are the rounded blocks; place them like any other module.",
         );
+        column.append(&heading("Layout"));
+        let line = below(&[]);
+        for layout in settings::LAYOUTS {
+            let me = self.clone();
+            line.append(&button(layout.0, move || {
+                me.change(|d| d.use_layout(layout));
+                me.redraw_soon();
+            }));
+        }
+        column.append(&line);
+        self.pinned(&column);
+        column.append(&heading("Modules"));
         let grid = gtk::Grid::builder().row_spacing(12).column_spacing(12).column_homogeneous(true).build();
-        let used: Vec<String> = AREAS.iter().flat_map(|a| self.data.borrow().area(a.0)).collect();
         for (n, (key, title, _)) in AREAS.iter().enumerate() {
             let outer = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).build();
             outer.add_css_class("area");
@@ -568,7 +664,7 @@ impl App {
             let name = label(title, "");
             name.set_hexpand(true);
             head.append(&name);
-            let free: Vec<_> = MODULES.iter().filter(|m| !used.iter().any(|u| u == m.0) && App::accepts(key, m.0)).collect();
+            let free: Vec<_> = MODULES.iter().filter(|m| !self.data.borrow().shows(m.0) && App::accepts(key, m.0)).collect();
             let list = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).build();
             let pop = gtk::Popover::new();
             for m in &free {
@@ -587,7 +683,7 @@ impl App {
             add.update_property(&[gtk::accessible::Property::Label(&format!("Add to {title}"))]);
             head.append(&add);
             outer.append(&head);
-            let well = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).height_request(if n < 3 { 290 } else { 240 }).build();
+            let well = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).height_request(if n < 3 { 330 } else { 280 }).build();
             well.add_css_class("well");
             let modules = self.data.borrow().area(key);
             let count = modules.len();
@@ -781,6 +877,13 @@ pub fn main() -> glib::ExitCode {
     let quick = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["--apply"] => Some(settings::apply(&settings::load(), false)),
         ["--undo"] => Some(settings::undo()),
+        ["--set", change] => Some(change.split_once('=').ok_or("Write it like bar_style=islands.".to_owned()).and_then(|(k, v)| settings::set_one(k, v))),
+        ["--colors-from", picture] => Some(scheme::from_picture(std::path::Path::new(picture))),
+        ["--styles"] => {
+            let now = settings::load().get("bar_style").to_owned();
+            settings::styles().iter().for_each(|(slug, name)| println!("{slug}\t{name}\t{}", if *slug == now { "now" } else { "" }));
+            return glib::ExitCode::SUCCESS;
+        }
         ["--volume", step] => Some(step.parse().map_err(|_| "Write a step such as +5 or -5.".into()).and_then(crate::system::step_volume)),
         [] | ["--page", _] => None,
         ["--version"] => {
@@ -789,7 +892,7 @@ pub fn main() -> glib::ExitCode {
         }
         _ => {
             println!(
-                "Desktop Studio: all settings of the desktop in one window.\n\n  desktop-studio                open the window\n  desktop-studio --page Sound   open it on one page\n  desktop-studio --apply        write the override files again from studio.json\n  desktop-studio --undo         revert the last save\n  desktop-studio --volume +5    louder, keeping the balance\n\nPages: {}",
+                "Desktop Studio: all settings of the desktop in one window.\n\n  desktop-studio                open the window\n  desktop-studio --page Sound   open it on one page\n  desktop-studio --apply        write the override files again from studio.json\n  desktop-studio --undo         revert the last save\n  desktop-studio --set KEY=VALUE   change one setting, for example bar_style=islands\n  desktop-studio --styles       list the bar styles\n  desktop-studio --volume +5    louder, keeping the balance\n\nPages: {}",
                 pages().collect::<Vec<_>>().join(", ")
             );
             return if args == ["--help"] { glib::ExitCode::SUCCESS } else { glib::ExitCode::FAILURE };

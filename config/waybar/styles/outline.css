@@ -1,0 +1,32 @@
+/* Every module in a thin accent frame. nr:pieces */
+@define-color bar_fill alpha(@base, 0.80);
+window#waybar { background: transparent; }
+.modules-left, .modules-right { margin: 0; }
+window#waybar .modules-left > widget > *, window#waybar .modules-center > widget > *, window#waybar .modules-right > widget > * {
+    background: @bar_fill;
+    border: 1px solid alpha(@accent, 0.60);
+    border-radius: 9px;
+    margin: 3px 3px;
+    padding: 0 10px;
+}
+window#waybar #workspaces { padding: 0 3px; }
+window#waybar #workspaces button { border-radius: 6px; margin: 3px 1px; }
+/* These sit in a box of their own, which has the padding already */
+window#waybar .modules-left > widget > * > #custom-launcher,
+window#waybar .modules-center > widget > * > #custom-launcher,
+window#waybar .modules-right > widget > * > #custom-launcher,
+window#waybar .modules-left > widget > * > #custom-weather,
+window#waybar .modules-center > widget > * > #custom-weather,
+window#waybar .modules-right > widget > * > #custom-weather,
+window#waybar .modules-left > widget > * > #custom-next,
+window#waybar .modules-center > widget > * > #custom-next,
+window#waybar .modules-right > widget > * > #custom-next,
+window#waybar .modules-left > widget > * > #custom-dnd,
+window#waybar .modules-center > widget > * > #custom-dnd,
+window#waybar .modules-right > widget > * > #custom-dnd,
+window#waybar .modules-left > widget > * > #custom-screenshot,
+window#waybar .modules-center > widget > * > #custom-screenshot,
+window#waybar .modules-right > widget > * > #custom-screenshot,
+window#waybar .modules-left > widget > * > #custom-power,
+window#waybar .modules-center > widget > * > #custom-power,
+window#waybar .modules-right > widget > * > #custom-power { padding: 0; }

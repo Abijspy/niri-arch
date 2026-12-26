@@ -1,0 +1,7 @@
+/* No background at all, only text. nr:pieces */
+@define-color bar_fill transparent;
+window#waybar { background: @bar_fill; }
+window#waybar label, window#waybar #workspaces button { text-shadow: 0 1px 3px alpha(@mantle, 0.95), 0 0 2px alpha(@mantle, 0.9); }
+window#waybar #window, window#waybar #mpris, window#waybar #language, window#waybar #custom-screenshot { color: @text; }
+#tools, #system, #devices { background: transparent; }
+window#waybar #workspaces button.focused, window#waybar #workspaces button.focused label { text-shadow: none; }

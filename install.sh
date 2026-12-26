@@ -100,6 +100,10 @@ install_packages() {
     done
     (( ${#missing[@]} == 0 || DRY )) || die "Not found in the repositories: ${missing[*]}"
     for name in "${extra[@]}"; do
+        # It conflicts with other power tools, which would stop the whole installation
+        if [[ "$name" == power-profiles-daemon ]] && pacman -Qq 2>/dev/null | grep -qxE 'tlp|tuned|tuned-ppd|auto-cpufreq'; then
+            note "Skipping $name: you use another power tool"; continue
+        fi
         if pacman -Si "$name" &>/dev/null || pacman -Qi "$name" &>/dev/null; then wanted+=("$name"); else warn "Skipping $name: not in the repositories"; fi
     done
     root pacman -S --needed "${wanted[@]}"
@@ -142,6 +146,9 @@ copy_config() {
     done
     for f in "$CONF"/niri-arch/palettes/my-*.conf; do      # themes made in Desktop Studio
         if [[ -f "$f" ]]; then mkdir -p "$saved/niri-arch/palettes"; cp "$f" "$saved/niri-arch/palettes/"; fi
+    done
+    for f in "$CONF"/waybar/styles/my-*.css; do            # your own bar styles
+        if [[ -f "$f" ]]; then mkdir -p "$saved/waybar/styles"; cp "$f" "$saved/waybar/styles/"; fi
     done
     for d in "${DIRS[@]}"; do
         # Only replaces a folder after backup() has copied it.

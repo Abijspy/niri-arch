@@ -11,7 +11,7 @@
 
     "modules-left": ["custom/launcher", "niri/workspaces", "niri/window"],
     "modules-center": ["clock", "custom/weather", "custom/next", "custom/dnd"],
-    "modules-right": ["mpris", "privacy", "group/system", "group/devices", "custom/screenshot", "tray", "idle_inhibitor", "custom/power"],
+    "modules-right": ["mpris", "privacy", "group/tools", "group/system", "group/devices", "custom/screenshot", "tray", "idle_inhibitor", "custom/power"],
 
     "group/system": {
         "orientation": "inherit",
@@ -20,6 +20,72 @@
     "group/devices": {
         "orientation": "inherit",
         "modules": ["niri/language", "bluetooth", "network", "pulseaudio", "backlight", "battery"]
+    },
+
+    // One icon; pointing at it opens the rest
+    "group/tools": {
+        "orientation": "inherit",
+        "drawer": { "transition-duration": 250, "transition-left-to-right": false },
+        "modules": ["custom/tools", "custom/clipboard", "custom/wallpaper", "custom/style", "custom/night", "power-profiles-daemon", "custom/keys", "custom/settings"]
+    },
+    // Filled by Desktop Studio > Bar modules > Pinned apps
+    "group/links": { "orientation": "inherit", "modules": [] },
+    "custom/tools": { "format": "\uf0ad", "tooltip": false },
+    "custom/system": { "format": "\uf080", "tooltip": false },
+    "custom/clipboard": {
+        "format": "\uf0ea",
+        "tooltip-format": "Clipboard history",
+        "on-click": "~/.config/niri-arch/bin/nr-clip"
+    },
+    "custom/wallpaper": {
+        "format": "\uf03e",
+        "tooltip-format": "Wallpaper (right-click: random)",
+        "on-click": "~/.config/niri-arch/bin/nr-wallpaper pick",
+        "on-click-right": "~/.config/niri-arch/bin/nr-wallpaper random"
+    },
+    "custom/style": {
+        "format": "\uf1fc",
+        "tooltip-format": "Bar style (right-click: colors)",
+        "on-click": "~/.config/niri-arch/bin/nr-bar style",
+        "on-click-right": "~/.config/niri-arch/bin/nr-theme pick"
+    },
+    "custom/night": {
+        "exec": "~/.config/niri-arch/bin/nr-bar night-status",
+        "return-type": "json",
+        "interval": "once",
+        "signal": 10,
+        "on-click": "~/.config/niri-arch/bin/nr-bar night",
+        "on-click-right": "~/.local/bin/desktop-studio --page Displays"
+    },
+    "custom/keys": {
+        "format": "\uf11c",
+        "tooltip-format": "Shortcuts",
+        "on-click": "niri msg action show-hotkey-overlay"
+    },
+    "custom/settings": {
+        "format": "\uf013",
+        "tooltip-format": "Settings",
+        "on-click": "~/.local/bin/desktop-studio"
+    },
+    // Hidden without power-profiles-daemon. Click for the next mode.
+    "power-profiles-daemon": {
+        "format": "{icon}",
+        "tooltip-format": "Power mode: {profile}",
+        "format-icons": { "default": "\uf0e4", "performance": "\uf135", "balanced": "\uf24e", "power-saver": "\uf06c" }
+    },
+    "disk": {
+        "interval": 60,
+        "path": "/",
+        "format": "\uf0a0  {percentage_used}%",
+        "tooltip-format": "{used} of {total} used",
+        "on-click": "~/.local/bin/desktop-studio --page Storage"
+    },
+    "wlr/taskbar": {
+        "format": "{icon}",
+        "icon-size": 18,
+        "tooltip-format": "{title}",
+        "on-click": "activate",
+        "on-click-middle": "close"
     },
 
     "custom/launcher": {

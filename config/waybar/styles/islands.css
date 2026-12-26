@@ -1,0 +1,9 @@
+/* Three separate pieces. nr:pieces */
+@define-color bar_fill alpha(@base, 0.88);
+window#waybar { background: transparent; }
+window#waybar .modules-left, window#waybar .modules-center, window#waybar .modules-right {
+    background: @bar_fill;
+    border-radius: 14px;
+    margin: 0;
+    padding: 0 5px;
+}

@@ -52,6 +52,8 @@ Other options: `./install.sh --help`.
 | `Super+Alt+L` | Lock |
 | `Print` | Screenshot |
 | `Mod+Print` | Screenshot menu |
+| `Mod+Ctrl+T` | Bar style |
+| `Mod+Ctrl+B`, `Mod+Shift+B` | Hide or show the bar, reload it |
 | `Mod+Shift+/` | Show all shortcuts |
 
 ## The bar
@@ -72,6 +74,31 @@ Events from other calendars can be seen but not changed. Rare repeat rules, such
 **Alarms and timers** ring while you are logged in and the computer is awake.
 
 **Weather** comes from [Open-Meteo](https://open-meteo.com), free for non-commercial use and without an account. It is sent the coordinates of the city you choose, and nothing before you choose one.
+
+### Styles and layouts
+
+![Bar styles: One bar, Islands, Bubbles, Outline, Color blocks, Glass, Underline, Clear](docs/bars.jpg)
+
+| | |
+| --- | --- |
+| Bar style (`Mod+Ctrl+T`) | One bar, Islands, Bubbles, Outline, Color blocks, Glass, Underline, Clear |
+| Layout | Standard, Workspaces in the middle, Taskbar, Minimal. Or drag the modules yourself |
+| Pinned apps | Up to 12 app icons on the bar |
+| Tools group | Clipboard, wallpaper, bar style, night light, power mode, shortcuts and settings, folded behind one icon |
+| Fold the system group | Processor, memory and updates behind one icon |
+| Show the bar | Always, or only while the overview is open |
+
+These are in Desktop Studio under **Waybar** and **Bar modules**. Every style works with every color theme.
+
+To make your own style, copy one from `~/.config/waybar/styles/` to `my-something.css` there. It then appears in the list, and updates keep it.
+Put `nr:pieces` in its first comment if the bar is drawn as separate pieces.
+
+`desktop-studio --set bar_style=islands` changes a setting from a script.
+
+### Colors from the wallpaper
+
+Turn it on in Desktop Studio under **Colors**, or pick **my-wallpaper** with `Mod+Shift+T`. Every wallpaper change then makes a new theme for the whole desktop.
+Wallpapers can also change by themselves, every 5 minutes to 3 hours.
 
 ## Desktop Studio
 

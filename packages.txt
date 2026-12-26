@@ -47,6 +47,7 @@ pipewire-pulse
 wireplumber
 pavucontrol
 playerctl
+power-profiles-daemon
 brightnessctl
 networkmanager
 nm-connection-editor

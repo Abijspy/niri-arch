@@ -1,0 +1,10 @@
+/* One see-through bar with a tint and a light edge. Best with blur on. */
+@define-color bar_fill alpha(@base, 0.45);
+window#waybar {
+    background-color: @bar_fill;
+    background-image: linear-gradient(to right, alpha(@accent, 0.26), alpha(@accent2, 0.05) 45%, alpha(@accent, 0.20));
+    border: 1px solid alpha(@text, 0.22);
+}
+#tools, #system, #devices { background: alpha(@text, 0.09); }
+window#waybar #workspaces button.active { background: alpha(@text, 0.12); }
+window#waybar #workspaces button.focused { background: alpha(@accent, 0.90); }

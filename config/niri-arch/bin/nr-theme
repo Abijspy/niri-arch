@@ -11,7 +11,7 @@ mkdir -p "$STATE"
 
 die() { echo "nr-theme: $*" >&2; exit 1; }
 
-list() { local f; for f in "$ROOT"/palettes/*.conf; do basename "$f" .conf; done; }
+list() { local f; { echo my-wallpaper; for f in "$ROOT"/palettes/*.conf; do basename "$f" .conf; done; } | sort -u; }
 
 render() { # template destination
     local tmp; mkdir -p "$(dirname "$2")"
@@ -25,6 +25,7 @@ render() { # template destination
 apply() {
     local name="$1" keep="$2" login="$3" file key value
     file="$ROOT/palettes/$name.conf"
+    if [[ "$name" == my-wallpaper ]]; then "$HOME/.local/bin/desktop-studio" --colors-from "$STATE/wallpaper"; fi
     [[ "$name" =~ ^[A-Za-z0-9._-]+$ && -f "$file" ]] || die "no such theme: $name (try: nr-theme list)"
     SED="$(mktemp)"; trap 'rm -f "$SED"' EXIT
     while IFS='=' read -r key value; do
@@ -53,7 +54,7 @@ apply() {
     echo "$name" >"$STATE/theme"
 
     # Reload whatever is running. niri watches its own files.
-    pkill -USR2 -x waybar 2>/dev/null || true
+    setsid -f "$BIN/nr-bar" refresh >/dev/null 2>&1 || true
     pkill -USR1 -x kitty  2>/dev/null || true
     makoctl reload >/dev/null 2>&1 || true
 
@@ -69,7 +70,9 @@ case "${1:-}" in
     current) cat "$STATE/theme" 2>/dev/null || echo none ;;
     pick)
         choice="$(list | while read -r n; do
-            printf '%s\0icon\x1f%s\n' "$n" "$ROOT/wallpapers/$n.jpg"
+            picture="$ROOT/wallpapers/$n.jpg"
+            if [[ "$n" == my-wallpaper ]]; then picture="$(readlink -f "$STATE/wallpaper" || true)"; fi
+            printf '%s\0icon\x1f%s\n' "$n" "$picture"
         done | rofi -dmenu -i -p Theme -theme gallery)" || exit 0
         [[ -n "$choice" ]] && apply "$choice" 0 0
         ;;

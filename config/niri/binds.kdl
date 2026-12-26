@@ -11,6 +11,9 @@ binds {
     Mod+Y hotkey-overlay-title="Clipboard history" { spawn "~/.config/niri-arch/bin/nr-clip"; }
     Mod+X hotkey-overlay-title="Power menu" { spawn "~/.config/niri-arch/bin/nr-power"; }
     Mod+S hotkey-overlay-title="Desktop settings" { spawn "~/.local/bin/desktop-studio"; }
+    Mod+Ctrl+T hotkey-overlay-title="Switch bar style" { spawn "~/.config/niri-arch/bin/nr-bar" "style"; }
+    Mod+Ctrl+B hotkey-overlay-title="Hide or show the bar" { spawn "~/.config/niri-arch/bin/nr-bar" "toggle"; }
+    Mod+Shift+B { spawn "~/.config/niri-arch/bin/nr-bar" "reload"; }
     Mod+Shift+T hotkey-overlay-title="Switch color theme" { spawn "~/.config/niri-arch/bin/nr-theme" "pick"; }
     Mod+Shift+W hotkey-overlay-title="Choose wallpaper" { spawn "~/.config/niri-arch/bin/nr-wallpaper" "pick"; }
     Mod+N hotkey-overlay-title="Dismiss notifications" { spawn "makoctl" "dismiss" "--all"; }

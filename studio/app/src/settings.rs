@@ -21,6 +21,8 @@ pub enum Kind {
     Font,
     Cursor,
     Choice(&'static [&'static str]),
+    /// A file in waybar/styles
+    Style,
 }
 use Kind::*;
 
@@ -80,6 +82,7 @@ pub static SCHEMA: &[Setting] = &[
     s("Displays", "Night light", "night_temp", Int(1500, 6400), "4000", "Color temperature", "Lower is warmer. Daylight is 6500."),
     s("Displays", "Night light", "night_start", Text, "20:00", "Night light from", ""),
     s("Displays", "Night light", "night_end", Text, "07:00", "Night light until", ""),
+    s("Colors", "Wallpaper", "wall_every", Choice(&["never", "5 minutes", "15 minutes", "30 minutes", "1 hour", "3 hours"]), "never", "Change the wallpaper every", "Picks a random one from Pictures/Wallpapers and the included ones."),
     s("Screenshots", "Camera button on the bar", "shot_click", Choice(&["choose an area", "window", "whole screen", "menu"]), "choose an area", "When clicked", "A right-click always opens the menu."),
     s("Screenshots", "Pictures", "shot_folder", Text, "~/Pictures/Screenshots", "Save in", "A folder. ~ is your home folder."),
     s("Screenshots", "Pictures", "shot_pointer", Bool, "false", "Include the mouse pointer", "For the camera button. In the area picker, P switches it."),
@@ -102,6 +105,9 @@ pub static SCHEMA: &[Setting] = &[
     s("Terminal", "kitty", "term_scrollback", Int(0, 1_000_000), "10000", "Lines of history", ""),
     s("Privacy", "Clipboard and screen sharing", "clip_history", Bool, "true", "Remember what you copy", "Mod+Y opens the history."),
     s("Privacy", "Clipboard and screen sharing", "private_apps", Text, "", "Hide these apps from screen sharing", "App IDs separated by commas, for example org.telegram.desktop. Run niri msg windows to see them."),
+    s("Waybar", "Shape", "bar_style", Style, "bar", "Bar style", "Mod+Ctrl+T switches it too. The settings below still count."),
+    s("Waybar", "Shape", "bar_show", Choice(&["always", "only in the overview"]), "always", "Show the bar", "The overview opens with Mod+O or the top left corner. Mod+Ctrl+B hides the bar for now."),
+    s("Waybar", "Shape", "bar_fold", Bool, "false", "Fold the system group", "Shows one icon. Pointing at it opens the rest."),
     s("Waybar", "Shape", "bar_position", Choice(&["top", "bottom"]), "top", "Bar position", ""),
     s("Waybar", "Shape", "bar_floating", Bool, "true", "Floating bar", "Off attaches it to the edge of the screen."),
     s("Waybar", "Shape", "bar_height", Int(24, 72), "38", "Bar height", ""),
@@ -143,14 +149,76 @@ pub static MODULES: &[(&str, &str)] = &[
     ("niri/language", "Keyboard layout"), ("bluetooth", "Bluetooth"), ("network", "Network"), ("pulseaudio", "Volume"),
     ("backlight", "Brightness"), ("battery", "Battery"), ("custom/weather", "Weather"),
     ("custom/next", "Timer and next event"), ("custom/screenshot", "Screenshot"),
+    ("group/tools", "Tools group"), ("group/links", "Pinned apps"), ("wlr/taskbar", "Open windows"), ("custom/clipboard", "Clipboard"),
+    ("custom/wallpaper", "Wallpaper"), ("custom/style", "Bar style"), ("custom/keys", "Shortcuts"), ("custom/night", "Night light"),
+    ("power-profiles-daemon", "Power mode"), ("custom/settings", "Settings"), ("disk", "Disk space"),
 ];
 pub static AREAS: &[(&str, &str, &[&str])] = &[
     ("modules-left", "Left", &["custom/launcher", "niri/workspaces", "niri/window"]),
     ("modules-center", "Center", &["clock", "custom/weather", "custom/next", "custom/dnd"]),
-    ("modules-right", "Right", &["mpris", "privacy", "group/system", "group/devices", "custom/screenshot", "tray", "idle_inhibitor", "custom/power"]),
+    ("modules-right", "Right", &["mpris", "privacy", "group/tools", "group/system", "group/devices", "custom/screenshot", "tray", "idle_inhibitor", "custom/power"]),
     ("group/system", "System group", &["custom/updates", "cpu", "memory", "temperature"]),
     ("group/devices", "Device group", &["niri/language", "bluetooth", "network", "pulseaudio", "backlight", "battery"]),
+    ("group/tools", "Tools group", &["custom/clipboard", "custom/wallpaper", "custom/style", "custom/night", "power-profiles-daemon", "custom/keys", "custom/settings"]),
 ];
+type Layout = (&'static str, &'static [(&'static str, &'static [&'static str])]);
+/// Ready-made places for the modules
+pub static LAYOUTS: &[Layout] = &[
+    ("Standard", &[]),
+    ("Workspaces in the middle", &[
+        ("modules-left", &["custom/launcher", "clock", "custom/weather", "custom/next", "custom/dnd"]),
+        ("modules-center", &["niri/workspaces"]),
+    ]),
+    ("Taskbar", &[
+        ("modules-left", &["custom/launcher", "group/links", "wlr/taskbar"]),
+        ("modules-center", &["niri/workspaces"]),
+        ("modules-right", &["privacy", "group/tools", "group/system", "group/devices", "tray", "custom/screenshot", "custom/weather", "custom/next", "clock", "custom/dnd", "custom/power"]),
+    ]),
+    ("Minimal", &[
+        ("modules-left", &["niri/workspaces"]),
+        ("modules-center", &["clock"]),
+        ("modules-right", &["privacy", "custom/next", "group/devices", "custom/power"]),
+    ]),
+];
+/// Shipped bar styles: file, name, and whether the bar is drawn as separate pieces
+pub static STYLES: &[(&str, &str, bool)] = &[
+    ("bar", "One bar", false), ("islands", "Islands", true), ("bubbles", "Bubbles", true), ("outline", "Outline", true),
+    ("blocks", "Color blocks", true), ("glass", "Glass", false), ("underline", "Underline", false), ("clear", "Clear", true),
+];
+/// The styles above, then your own: waybar/styles/my-*.css
+pub fn styles() -> Vec<(String, String)> {
+    let mut own: Vec<_> = fs::read_dir(config_dir().join("waybar/styles")).into_iter().flatten().flatten()
+        .filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".css")?.to_owned()))
+        .filter(|n| is_own_style(n))
+        .map(|n| (n.clone(), n[3..4].to_uppercase() + &n[4..].replace(['-', '_'], " ")))
+        .collect();
+    own.sort();
+    STYLES.iter().map(|s| (s.0.to_owned(), s.1.to_owned())).chain(own).collect()
+}
+fn is_own_style(name: &str) -> bool {
+    name.len() > 3 && name.starts_with("my-") && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
+}
+/// The chosen style, if it still exists, and whether it has separate pieces
+fn style(d: &Data) -> (String, bool) {
+    let name = d.get("bar_style");
+    if let Some(s) = STYLES.iter().find(|s| s.0 == name) {
+        return (s.0.into(), s.2);
+    }
+    match fs::read_to_string(config_dir().join(format!("waybar/styles/{name}.css"))) {
+        Ok(text) if is_own_style(name) => (name.into(), text.contains("nr:pieces")),
+        _ => ("bar".into(), false),
+    }
+}
+/// An app on the bar
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Link {
+    pub name: String,
+    /// Desktop file
+    pub app: String,
+    /// Picture file
+    pub icon: String,
+}
 pub fn module_name(id: &str) -> &'static str {
     MODULES.iter().find(|m| m.0 == id).map(|m| m.1).unwrap_or("?")
 }
@@ -174,9 +242,24 @@ pub struct Data {
     /// (keys, command)
     pub binds: Vec<(String, String)>,
     pub startup: Vec<String>,
+    /// Apps pinned to the bar
+    pub links: Vec<Link>,
 }
 
 impl Data {
+    /// Is the module on the bar, directly or in a group that is?
+    pub fn shows(&self, module: &str) -> bool {
+        let top = |m: &str| AREAS[..3].iter().any(|a| self.area(a.0).iter().any(|x| x == m));
+        top(module) || AREAS[3..].iter().any(|a| top(a.0) && self.area(a.0).iter().any(|x| x == module))
+    }
+    pub fn use_layout(&mut self, layout: &Layout) {
+        for (area, _, _) in &AREAS[..3] {
+            self.bar.remove(*area);
+        }
+        for (area, modules) in layout.1 {
+            self.set_area(area, modules.iter().map(|m| m.to_string()).collect());
+        }
+    }
     pub fn get(&self, key: &str) -> &str {
         self.values.get(key).map(String::as_str).unwrap_or(setting(key).default)
     }
@@ -287,7 +370,10 @@ pub fn niri(d: &Data) -> Res<String> {
     if set("inactive_opacity") {
         section(&mut out, "window-rule", vec!["match is-focused=false".into(), format!("opacity {}", d.percent("inactive_opacity")?)]);
     }
-    if d.any(&["bar_radius", "bar_floating"]) {
+    if style(d).1 || d.get("bar_show") != "always" {
+        // The blur would fill the gaps between the pieces, and stay behind when the bar hides
+        section(&mut out, "layer-rule", vec!["match namespace=\"^waybar$\"".into(), "geometry-corner-radius 0".into(), "background-effect { blur false; }".into()]);
+    } else if d.any(&["bar_radius", "bar_floating"]) {
         let radius = if d.on("bar_floating") { d.number("bar_radius")? } else { 0 };
         section(&mut out, "layer-rule", vec!["match namespace=\"^waybar$\"".into(), format!("geometry-corner-radius {radius}")]);
     }
@@ -457,12 +543,43 @@ pub fn waybar_json(d: &Data) -> Res<String> {
     if d.any(&["ws_style", "ws_all"]) {
         out.insert("niri/workspaces".into(), json!({ "format": if d.get("ws_style") == "dots" { "" } else { "{value}" }, "all-outputs": d.on("ws_all") }));
     }
+    if d.get("bar_show") != "always" {
+        // nr-bar shows it while the overview is open. It then floats above the windows.
+        out.insert("start_hidden".into(), json!(true));
+        out.insert("exclusive".into(), json!(false));
+    }
+    if d.on("bar_fold") {
+        let mut inside = d.area("group/system");
+        inside.insert(0, "custom/system".into());
+        out.insert("group/system".into(), json!({ "modules": inside, "drawer": { "transition-duration": 250, "transition-left-to-right": false } }));
+    }
+    if d.links.len() > 12 {
+        return Err("The bar has room for 12 pinned apps.".into());
+    }
+    let mut pinned = vec![];
+    for (i, link) in d.links.iter().enumerate() {
+        q(&link.name)?;
+        let click = format!("gtk-launch '{}'", link.app.replace('\'', "'\\''"));
+        let id = if link.icon.is_empty() { format!("custom/link{i}") } else { format!("image#link{i}") };
+        let text = link.name.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('{', "{{").replace('}', "}}");
+        out.insert(id.clone(), if link.icon.is_empty() {
+            json!({ "format": text, "tooltip": false, "on-click": click })
+        } else {
+            json!({ "path": link.icon, "size": 18, "tooltip": false, "on-click": click })
+        });
+        pinned.push(id);
+    }
+    if !pinned.is_empty() {
+        out.insert("group/links".into(), json!({ "modules": pinned }));
+    }
     for (area, modules) in &d.bar {
         if area.starts_with("group/") {
             if modules.iter().any(|m| m.starts_with("group/")) {
                 return Err("A group can't be inside another group.".into());
             }
-            out.insert(area.clone(), json!({ "modules": modules }));
+            if !(area == "group/system" && d.on("bar_fold")) {
+                out.insert(area.clone(), json!({ "modules": if area == "group/tools" { [vec!["custom/tools".to_owned()], modules.clone()].concat() } else { modules.clone() } }));
+            }
         } else {
             out.insert(area.clone(), json!(modules));
         }
@@ -472,14 +589,19 @@ pub fn waybar_json(d: &Data) -> Res<String> {
 
 pub fn waybar_css(d: &Data) -> Res<String> {
     let mut out = vec!["/* Written by Desktop Studio. */".to_owned()];
+    let (name, pieces) = style(d);
+    if name != "bar" {
+        out.push(format!("@import \"styles/{name}.css\";"));
+    }
     if d.any(&["bar_font", "bar_font_size"]) {
         out.push(format!("* {{\n    font-family: {}, \"JetBrainsMono Nerd Font\", sans-serif;\n    font-size: {}px;\n}}", q(d.get("bar_font"))?, d.number("bar_font_size")?));
     }
     if d.any(&["bar_opacity"]) {
-        out.push(format!("window#waybar {{ background: alpha(@base, {}); }}", d.percent("bar_opacity")?));
+        out.push(format!("@define-color bar_fill alpha(@base, {});", d.percent("bar_opacity")?));
     }
     if d.any(&["bar_radius", "bar_floating"]) {
-        out.push(format!("window#waybar {{ border-radius: {}px; }}", if d.on("bar_floating") { d.number("bar_radius")? } else { 0 }));
+        let what = if pieces { "window#waybar .modules-left, window#waybar .modules-center, window#waybar .modules-right" } else { "window#waybar" };
+        out.push(format!("{what} {{ border-radius: {}px; }}", if d.on("bar_floating") { d.number("bar_radius")? } else { 0 }));
     }
     if d.get("ws_style") == "dots" {
         out.push(
@@ -595,6 +717,8 @@ pub fn env(d: &Data) -> Res<String> {
         ("shot_click", d.get("shot_click").replace(' ', "-")),
         ("shot_pointer", d.get("shot_pointer").into()),
         ("shot_folder", shot_folder(d)?),
+        ("bar_show", if d.get("bar_show") == "always" { "always" } else { "overview" }.into()),
+        ("wall_every", match d.get("wall_every").split_once(' ') { Some((n, "minutes")) => n.parse::<i64>().unwrap_or(0), Some((n, _)) => n.parse::<i64>().unwrap_or(0) * 60, None => 0 }.to_string()),
     ];
     Ok(rows.iter().map(|(k, v)| format!("{k}={v}\n")).collect())
 }
@@ -729,7 +853,7 @@ pub fn apply(data: &Data, remember: bool) -> Res<()> {
         }
     } else {
         if changed.iter().any(|n| n.starts_with("waybar/")) {
-            signal("-USR2", "waybar");
+            start(&[tool("nr-bar").as_str(), "refresh"])?;
         }
         if changed.contains("kitty/studio.conf") {
             signal("-USR1", "kitty");
@@ -744,6 +868,24 @@ pub fn apply(data: &Data, remember: bool) -> Res<()> {
         quiet(&["gsettings", "set", system::FACE, "cursor-size", data.get("cursor_size")]);
     }
     Ok(())
+}
+
+/// Change one setting and apply it, for scripts and shortcuts.
+pub fn set_one(key: &str, value: &str) -> Res<()> {
+    let s = SCHEMA.iter().find(|s| s.key == key).ok_or(format!("There is no setting “{key}”."))?;
+    let fine = match s.kind {
+        Bool => ["true", "false"].contains(&value),
+        Int(low, high) => value.parse::<i64>().is_ok_and(|n| (low..=high).contains(&n)),
+        Choice(all) => all.contains(&value),
+        Style => styles().iter().any(|x| x.0 == value),
+        Text | Font | Cursor => true,
+    };
+    if !fine {
+        return Err(format!("“{value}” isn't possible for “{}”.", s.label));
+    }
+    let mut data = load();
+    data.set(key, value);
+    apply(&data, true)
 }
 
 pub fn undo() -> Res<()> {
@@ -872,6 +1014,7 @@ mod tests {
             Choice(all) => all.iter().map(|c| c.to_string()).collect(),
             Font => vec!["We\"ird \\ Font".into()],
             Cursor => vec!["Bibata".into()],
+            Style => STYLES.iter().map(|s| s.0.into()).collect(),
             Text => vec![match s.key { "clock" => "%H:%M", "night_start" | "night_end" => "9:30", "shot_folder" => "~/My \"100%\" shots/", "layouts" => "us,in", _ => "a.b, c" }.into()],
         }
     }
@@ -937,6 +1080,50 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_bar() {
+        let folder = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/waybar"));
+        if folder.is_dir() {
+            for s in &STYLES[1..] {
+                assert!(folder.join(format!("styles/{}.css", s.0)).is_file(), "{}", s.0);
+            }
+            // Every module and default must exist in the shipped file
+            let text: String = fs::read_to_string(folder.join("bar.jsonc")).unwrap().lines().filter(|l| !l.trim_start().starts_with("//")).map(|l| format!("{l}\n")).collect();
+            let shipped: Value = serde_json::from_str(&text).unwrap();
+            for (name, _) in MODULES {
+                assert!(shipped.get(name).is_some(), "{name}");
+            }
+            for (area, _, modules) in AREAS {
+                let mut list = if area.starts_with("group/") { shipped[area]["modules"].clone() } else { shipped[area].clone() };
+                if *area == "group/tools" {
+                    list.as_array_mut().unwrap().remove(0); // the handle
+                }
+                assert_eq!(list, json!(modules), "{area}");
+            }
+        }
+        for (name, areas) in LAYOUTS {
+            let known = areas.iter().all(|(a, list)| AREAS[..3].iter().any(|x| x.0 == *a) && list.iter().all(|m| MODULES.iter().any(|x| x.0 == *m)));
+            let mut d = Data::default();
+            d.use_layout(&(name, areas));
+            let mut all: Vec<String> = AREAS[..3].iter().flat_map(|a| d.area(a.0)).collect();
+            let count = all.len();
+            all.sort();
+            all.dedup();
+            assert!(known && all.len() == count, "{name}: a module is unknown or there twice");
+        }
+        let link = |name: &str, icon: &str| Link { name: name.into(), app: "it's.desktop".into(), icon: icon.into() };
+        let d = Data { links: vec![link("A&B {x}", ""), link("C", "/c.svg")], ..Default::default() };
+        let v: Value = serde_json::from_str(&waybar_json(&d).unwrap()).unwrap();
+        assert_eq!((v["custom/link0"]["format"].as_str(), v["image#link1"]["on-click"].as_str()), (Some("A&amp;B {{x}}"), Some("gtk-launch 'it'\\''s.desktop'")));
+        assert_eq!(v["group/links"]["modules"], json!(["custom/link0", "image#link1"]));
+        let mut d = with(&[("bar_fold", "true"), ("bar_style", "../../x"), ("wall_every", "3 hours")]);
+        d.set_area("group/system", vec!["cpu".into()]);
+        let v: Value = serde_json::from_str(&waybar_json(&d).unwrap()).unwrap();
+        assert_eq!(v["group/system"]["modules"], json!(["custom/system", "cpu"]));
+        assert!(!waybar_css(&d).unwrap().contains("import") && env(&d).unwrap().contains("wall_every=180\n"));
+        assert!(Data::default().shows("battery") && !Data::default().shows("wlr/taskbar") && set_one("bar_style", "nope").is_err() && set_one("gaps", "900").is_err());
     }
 
     #[test]
