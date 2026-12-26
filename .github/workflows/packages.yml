@@ -91,6 +91,7 @@ jobs:
             niri validate
             for name in desktop-studio desktop-panel desktop-dock; do [[ "$(readlink -f ~/.local/bin/$name)" == /usr/bin/$name ]]; done
             ~/.local/bin/desktop-studio --version
+            grep -x Hidden=true ~/.config/autostart/blueman.desktop
             head -n1 ~/.config/xdg-terminals.list | grep foot
             [[ "$(xdg-mime query default inode/directory)" == thunar.desktop ]]
             [[ "$(xdg-mime query default x-scheme-handler/https)" == firefox.desktop ]]'
@@ -110,7 +111,7 @@ jobs:
           sudo -Hu tester niri validate -c /home/tester/.config/niri/config.kdl
           sudo -Hu tester ./install.sh --yes --restore
           if pacman -Q niri-arch-apps niri-arch-sddm; then exit 1; fi
-          [[ ! -e /usr/share/sddm/themes/ridgeline && ! -e /home/tester/.local/bin/desktop-studio ]]
+          [[ ! -e /usr/share/sddm/themes/ridgeline && ! -e /home/tester/.local/bin/desktop-studio && ! -e /home/tester/.config/autostart/blueman.desktop ]]
       - name: Switch from an older install without packages
         run: |
           # Files that version 1.6 and older put there, with settings of the user's own

@@ -405,7 +405,7 @@ services() {
 }
 
 restore() {
-    local first d
+    local first d f
     first="$(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort | head -n1)"
     [[ -n "$first" ]] || die "No backup found in $BACKUP_ROOT"
     say "Restoring $first"
@@ -421,6 +421,8 @@ restore() {
     done
     run rm -f "$HOME/.local/bin/nr-theme" "$HOME/.local/bin/nr-wallpaper" "$HOME/.local/bin/desktop-studio" "$HOME/.local/bin/desktop-panel" "$HOME/.local/bin/desktop-dock" \
         "$HOME/.local/share/applications/$PANEL_ID.desktop" "$HOME/.local/share/applications/$DESKTOP_ID.desktop" "$HOME/.local/share/$ICONS/$DESKTOP_ID.svg"
+    f="$CONF/autostart/blueman.desktop"
+    if [[ -f "$f" ]] && grep -q '^X-NiriArch=true' "$f"; then run rm -f "$f"; fi
     if (( SDDM )); then
         say "Removing the SDDM theme and SDDM Studio"
         root rm -rf /usr/share/sddm/themes/ridgeline /usr/lib/sddm-studio
@@ -439,7 +441,19 @@ choices() {
     for change in ${BAR:+"bar_style=$BAR"} ${DOCK:+"dock=$DOCK"} ${KEYBOARD:+"layouts=$KEYBOARD"}; do
         run "$studio" --set "$change" || warn "Not set: $change"
     done
+    one_bluetooth_icon
     default_apps
+}
+
+# The bar already has a Bluetooth icon. Blueman's helper would add a second one at every login, and
+# starts by itself when its window opens. Desktop Studio > Startup turns it on again: that writes
+# this file too, so the choice stays.
+one_bluetooth_icon() {
+    local from=/etc/xdg/autostart/blueman.desktop to="$CONF/autostart/blueman.desktop"
+    [[ -f "$from" && ! -e "$to" ]] || return 0
+    if (( DRY )); then echo "    [dry run] don't start Blueman's own icon at login"; return 0; fi
+    mkdir -p "$CONF/autostart"
+    sed 's/^\[Desktop Entry\]$/&\nHidden=true\nX-NiriArch=true/' "$from" >"$to"
 }
 
 # The desktop file of a package's app, if it is installed
