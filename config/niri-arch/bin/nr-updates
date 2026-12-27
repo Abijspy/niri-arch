@@ -1,9 +1,28 @@
 #!/usr/bin/env bash
-# Pending package updates for Waybar. Prints nothing visible when up to date.
+# Pending updates for Waybar: packages, and niri-arch itself. Prints nothing visible when up to date.
+#   nr-updates open   what a click on the counter does
 set -uo pipefail
+bin="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+env="${XDG_CONFIG_HOME:-$HOME/.config}/niri-arch/studio.env"
+told="${XDG_STATE_HOME:-$HOME/.local/state}/niri-arch/release-told"
+
+new=''
+if ! grep -qx 'release_check=false' "$env" 2>/dev/null; then new="$("$bin/nr-upgrade" check 2>/dev/null)"; fi
+
+if [[ "${1:-}" == open ]]; then
+    if [[ -n "$new" ]]; then exec "$HOME/.local/bin/desktop-studio" --page Updates; fi
+    exec kitty --class nr-float sh -c 'sudo pacman -Syu; printf "\nPress Enter to close"; read _; pkill -RTMIN+8 -x waybar'
+fi
+
+# Say it once for each version
+if [[ -n "$new" && "$(cat "$told" 2>/dev/null)" != "$new" ]]; then
+    notify-send -a niri-arch -i system-software-update "niri-arch $new is available" 'Update it in Desktop Studio > Updates.' 2>/dev/null && printf '%s\n' "$new" >"$told"
+fi
+
 list="$(checkupdates 2>/dev/null)"
 count="$(printf '%s' "$list" | grep -c .)"
-if (( count == 0 )); then echo '{"text":""}'; exit 0; fi
+if (( count == 0 )) && [[ -z "$new" ]]; then echo '{"text":""}'; exit 0; fi
 tip="$(printf '%s\n' "$list" | head -n 25)"
 (( count > 25 )) && tip+=$'\n'"and $((count - 25)) more"
-jq -nc --arg t "$count" --arg tip "$tip" '{text: $t, tooltip: ($tip | gsub("&"; "&amp;") | gsub("<"; "&lt;"))}'
+if [[ -n "$new" ]]; then count=$((count + 1)); tip="niri-arch $new"$'\n'"$tip"; fi
+jq -nc --arg t "$count" --arg tip "${tip%$'\n'}" '{text: $t, tooltip: ($tip | gsub("&"; "&amp;") | gsub("<"; "&lt;"))}'

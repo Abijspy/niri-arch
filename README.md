@@ -38,7 +38,7 @@ Restart and choose **Niri** on the login screen. Needs niri 26.04 or newer, for 
 
 **The apps come as Arch packages:** `niri-arch-apps` (Desktop Studio, dock, calendar popup) and `niri-arch-sddm` (login theme, SDDM Studio). GitHub builds them, and pacman knows them like any other package. The installer takes them from the `packages` folder of `niri-arch.tar.gz`, or downloads them from the [releases page](https://github.com/Abijspy/niri-arch/releases) and checks their checksums. If there are none for this version, or with `--build`, it builds the apps on your computer, which takes a few minutes.
 
-To update later, get the new version and run `./install.sh` again: `pacman -Syu` alone doesn't know about new releases.
+**Updating:** when there is a new release, a notification says so and the bar counts it. Open **Desktop Studio > System > Updates** and press **Update…**, or run `~/.config/niri-arch/bin/nr-upgrade install`. It downloads the release, checks it, shows what is new and asks before it installs. Your settings and `local.*` files stay; the old config is saved. The check asks GitHub every few hours and can be turned off on the same page. `pacman -Syu` alone doesn't know about new releases.
 
 ## Shortcuts
 

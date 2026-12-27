@@ -5,6 +5,7 @@ A niri desktop for Arch Linux with Waybar, Rofi, an SDDM login theme and setting
 ## New in 1.8.0
 
 - **New lock screen** that looks like the login screen: clock first, then the panel with your picture, name and password. It follows what you choose in SDDM Studio, or your desktop's wallpaper and colors (Desktop Studio > Power). If it ever stops by itself, swaylock takes over and the computer stays locked.
+- **Updates from within the desktop:** a notification tells you about a new version of niri-arch, and Desktop Studio > System > Updates installs it
 - **Fixed:** the About page showed a log message instead of the bar's version. The bar and the launcher now show their names too, such as Waybar and Rofi.
 
 ## New in 1.7.1

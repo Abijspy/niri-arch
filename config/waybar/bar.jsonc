@@ -186,7 +186,7 @@
         "interval": 3600,
         "signal": 8,
         "format": "\uf019  {}",
-        "on-click": "kitty --class nr-float sh -c 'sudo pacman -Syu; printf \"\\nPress Enter to close\"; read _; pkill -RTMIN+8 waybar'"
+        "on-click": "~/.config/niri-arch/bin/nr-updates open"
     },
     "cpu": {
         "interval": 5,

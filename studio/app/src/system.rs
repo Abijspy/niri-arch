@@ -1278,6 +1278,17 @@ pub fn updates() -> Res<Updates> {
     Ok(Updates { list, last, command })
 }
 
+/// The new version of niri-arch, or None if this is the newest
+pub fn release(now: bool) -> Res<Option<String>> {
+    let tool = root().join("bin/nr-upgrade");
+    let mut command = vec![tool.as_os_str(), OsStr::new("check")];
+    if now {
+        command.push(OsStr::new("--now"));
+    }
+    let new = run_with(&command, Run { seconds: 40, ..Run::default() })?;
+    Ok(Some(new.trim().to_owned()).filter(|v| !v.is_empty()))
+}
+
 // ---------- privacy ----------
 #[derive(Clone, PartialEq, Debug)]
 pub struct Privacy {

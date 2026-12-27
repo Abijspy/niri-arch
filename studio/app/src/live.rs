@@ -57,7 +57,7 @@ pub const SEARCH: &[(&str, &[&str])] = &[
     ("Date and time", &["Time zone", "Set the time automatically"]),
     ("Language", &["Formats", "Add a language", "Keyboard layout of the login screen"]),
     ("Storage", &["Disk space", "Trash", "Old package files", "USB drives"]),
-    ("Updates", &["Update the system"]),
+    ("Updates", &["Update the system", "Update niri-arch", "New version"]),
     ("Privacy", &["Firewall", "Recent files list", "Clear clipboard history"]),
     ("Accessibility", &["Larger text", "Reduce motion in apps", "High contrast", "Screen reader"]),
     ("Login screen", &["SDDM", "Automatic login", "Login theme"]),
@@ -198,7 +198,10 @@ pub fn section(app: &Rc<App>, page: &str, column: &gtk::Box) {
         "Date and time" => live(app, column, 0, clock, draw_clock),
         "Language" => live(app, column, 0, language, draw_language),
         "Storage" => live(app, column, 15, storage, draw_storage),
-        "Updates" => live(app, column, 0, updates, draw_updates),
+        "Updates" => {
+            live(app, column, 0, || release(false), draw_release);
+            live(app, column, 0, updates, draw_updates);
+        }
         "Privacy" => live(app, column, 0, privacy, draw_privacy),
         "Accessibility" => live(app, column, 0, accessibility, draw_access),
         "About" => live(app, column, 0, about, draw_about),
@@ -880,6 +883,24 @@ fn draw_storage(app: &Rc<App>, b: &gtk::Box, d: &Storage, r: &Refresh) {
             &format!("{}. Keeps the last three versions of each package, so you can still go back.", human(d.packages))));
     }
 }
+fn draw_release(app: &Rc<App>, b: &gtk::Box, d: &Option<String>, r: &Refresh) {
+    let tool = root().join("bin/nr-upgrade").display().to_string();
+    let line = gtk::Box::builder().spacing(8).build();
+    let have = env!("CARGO_PKG_VERSION");
+    let (a, notes) = (app.clone(), tool.clone());
+    line.append(&button("What's new", move || begin(&a, start(&[notes.as_str(), "notes"]))));
+    let Some(new) = d else {
+        let (a, r2) = (app.clone(), r.clone());
+        line.append(&button("Check now", move || act(&a, Some(&r2), "Checking…", "Checked", || release(true).map(|_| ()))));
+        b.append(&row(&format!("niri-arch {have}"), &line, "No newer version found."));
+        return;
+    };
+    let a = app.clone();
+    let update = button("Update…", move || begin(&a, terminal(&format!("'{}' install", tool.replace('\'', "'\\''")))));
+    update.add_css_class("primary");
+    line.append(&update);
+    b.append(&row(&format!("niri-arch {new} is available"), &line, &format!("You have {have}. Your settings stay.")));
+}
 fn draw_updates(app: &Rc<App>, b: &gtk::Box, d: &Updates, r: &Refresh) {
     let n = d.list.len();
     let line = gtk::Box::builder().spacing(8).build();
@@ -895,7 +916,7 @@ fn draw_updates(app: &Rc<App>, b: &gtk::Box, d: &Updates, r: &Refresh) {
         update.add_css_class("primary");
         line.append(&update);
     }
-    let title = match n { 0 => "Everything is up to date".into(), 1 => "1 update available".into(), _ => format!("{n} updates available") };
+    let title = match n { 0 => "All packages are up to date".into(), 1 => "1 package update available".into(), _ => format!("{n} package updates available") };
     b.append(&row(&title, &line, &if d.last.is_empty() { String::new() } else { format!("Last updated {}", d.last) }));
     if n > 0 {
         b.append(&label("Read archlinux.org/news before a large update. It lists the few that need manual steps.", "hint"));

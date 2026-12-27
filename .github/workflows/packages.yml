@@ -129,6 +129,14 @@ jobs:
           pacman -Qkk niri-arch-apps niri-arch-sddm
           grep ClockFormat /usr/share/sddm/themes/ridgeline/theme.conf.user
           sudo -Hu tester bash -c '~/.local/bin/desktop-studio --version'
+      - name: Update from the releases page
+        run: |
+          sudo -Hu tester bash -c '~/.config/niri-arch/bin/nr-upgrade check --now'
+          # Pretend to be an old version, and get the newest release for real
+          printf '#!/bin/sh\necho desktop-studio 1.0.0\n' >/tmp/old; chmod 755 /tmp/old
+          sudo -Hu tester bash -c 'ln -sf /tmp/old ~/.local/bin/desktop-studio; yes "" | ~/.config/niri-arch/bin/nr-upgrade install' | tee /tmp/upgrade.log
+          grep 'niri-arch is now version' /tmp/upgrade.log
+          sudo -Hu tester niri validate -c /home/tester/.config/niri/config.kdl
 
   release:
     name: Publish the release
