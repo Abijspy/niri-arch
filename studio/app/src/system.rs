@@ -1324,6 +1324,15 @@ fn day(seconds: &str) -> String {
     let n: i64 = seconds.trim().parse().unwrap_or(0);
     if n > 0 { quiet(&["date", "-d", &format!("@{n}"), "+%d %B %Y"]).trim().to_owned() } else { String::new() }
 }
+/// "Waybar 0.15.0" from what a program says about its version. Some print log messages first.
+fn program(name: &str, said: &str) -> String {
+    let number = Regex::new(r"(?i)^(?:\S+ )?(?:version:? *)?v?(\d+(?:\.\d+)+)").unwrap();
+    match said.lines().find_map(|l| number.captures(l.trim())) {
+        Some(found) => format!("{name} {}", &found[1]),
+        None if said.trim().is_empty() => String::new(), // not installed
+        None => name.to_owned(),
+    }
+}
 pub fn about() -> Res<About> {
     let read = |path: &str| fs::read_to_string(path).unwrap_or_default().trim().to_owned();
     let os = read_release(&fs::read_to_string("/etc/os-release").or_else(|_| fs::read_to_string("/usr/lib/os-release")).unwrap_or_default());
@@ -1356,10 +1365,10 @@ pub fn about() -> Res<About> {
 
     let env = |key: &str| std::env::var(key).unwrap_or_default();
     let desktop = vec![
-        ("Window manager", first(&["niri", "--version"])),
+        ("Window manager", program("niri", &quiet(&["niri", "--version"]))),
         ("Display system", match env("XDG_SESSION_TYPE").as_str() { "wayland" => "Wayland".into(), "x11" => "X11".into(), _ if !env("WAYLAND_DISPLAY").is_empty() => "Wayland".into(), _ => String::new() }),
-        ("Bar", first(&["waybar", "--version"])),
-        ("Launcher", first(&["rofi", "-version"]).trim_start_matches("Version: ").to_owned()),
+        ("Bar", program("Waybar", &quiet(&["waybar", "--version"]))),
+        ("Launcher", program("Rofi", &quiet(&["rofi", "-version"]))),
         ("Login screen", first(&["pacman", "-Q", "sddm"]).replace("sddm ", "SDDM ")),
         ("Theme", crate::settings::palettes().get(&crate::settings::current_palette()).and_then(|p| p.get("name").cloned()).unwrap_or_default()),
         ("Desktop Studio", env!("CARGO_PKG_VERSION").to_owned()),
@@ -1409,6 +1418,15 @@ pub fn root() -> &'static Path {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versions_of_programs() {
+        assert_eq!(program("Waybar", "[2026-12-27 08:22:15.465] [info] JOURNAL_STREAM does not point to stderr 1.2\nWaybar v0.15.0\n"), "Waybar 0.15.0");
+        assert_eq!(program("Waybar", "Waybar v0.9.24"), "Waybar 0.9.24");
+        assert_eq!(program("Rofi", "Version: 2.1.2-dirty"), "Rofi 2.1.2");
+        assert_eq!(program("niri", "niri 26.04 (v26.04-modified)"), "niri 26.04");
+        assert_eq!((program("Rofi", ""), program("Rofi", "[info] hello")), (String::new(), "Rofi".into()));
+    }
 
     #[test]
     fn terse_lines_keep_escaped_colons() {
