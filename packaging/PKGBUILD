@@ -24,16 +24,19 @@ check() {
 }
 
 package_niri-arch-apps() {
-    pkgdesc="Settings app, dock and calendar popup of the niri-arch desktop"
-    depends=(gtk4 gtk4-layer-shell)
+    pkgdesc="Settings app, dock, calendar popup and lock screen of the niri-arch desktop"
+    depends=(gtk4 gtk4-layer-shell pam)
+    backup=(etc/pam.d/desktop-lock)
     optdepends=('niri: the desktop these apps are for'
+                'swaylock: takes over if the lock screen stops'
                 'pacman-contrib: check for updates'
                 'fakeroot: check for updates')
     local name
-    for name in desktop-studio desktop-panel desktop-dock; do install -Dm755 "$srcdir/target/release/$name" "$pkgdir/usr/bin/$name"; done
+    for name in desktop-studio desktop-panel desktop-dock desktop-lock; do install -Dm755 "$srcdir/target/release/$name" "$pkgdir/usr/bin/$name"; done
     for name in DesktopStudio DesktopPanel; do
         install -Dm644 "$_repo/studio/data/io.github.abijspy.$name.desktop" "$pkgdir/usr/share/applications/io.github.abijspy.$name.desktop"
     done
+    install -Dm644 "$_repo/studio/data/desktop-lock.pam" "$pkgdir/etc/pam.d/desktop-lock"
     install -Dm644 "$_repo/studio/data/icons/io.github.abijspy.DesktopStudio.svg" -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
     install -Dm644 "$_repo/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

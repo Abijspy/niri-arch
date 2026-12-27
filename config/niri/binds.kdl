@@ -25,7 +25,7 @@ binds {
     Mod+Shift+W hotkey-overlay-title="Choose wallpaper" { spawn "~/.config/niri-arch/bin/nr-wallpaper" "pick"; }
     Mod+N hotkey-overlay-title="Dismiss notifications" { spawn "makoctl" "dismiss" "--all"; }
     Mod+Shift+N hotkey-overlay-title="Do not disturb" { spawn "~/.config/niri-arch/bin/nr-dnd" "toggle"; }
-    Super+Alt+L hotkey-overlay-title="Lock screen" { spawn "swaylock" "-f"; }
+    Super+Alt+L hotkey-overlay-title="Lock screen" { spawn "~/.config/niri-arch/bin/nr-lock"; }
     Mod+Shift+Slash { show-hotkey-overlay; }
 
     // Windows

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Lock the screen, and return once it is locked. swaylock steps in if the lock screen can't start.
+if [[ -x "$HOME/.local/bin/desktop-lock" ]] && "$HOME/.local/bin/desktop-lock"; then exit 0; fi
+exec swaylock -f

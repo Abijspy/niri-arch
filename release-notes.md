@@ -2,6 +2,10 @@
 
 A niri desktop for Arch Linux with Waybar, Rofi, an SDDM login theme and settings apps written in Rust.
 
+## New in 1.8.0
+
+- **New lock screen** that looks like the login screen: clock first, then the panel with your picture, name and password. It follows what you choose in SDDM Studio, or your desktop's wallpaper and colors (Desktop Studio > Power). If it ever stops by itself, swaylock takes over and the computer stays locked.
+
 ## New in 1.7.1
 
 - **Fixed:** the Updates page showed "Cannot find the fakeroot binary", and the bar showed no updates, because the installer left out a package

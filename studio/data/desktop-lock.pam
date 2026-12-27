@@ -1,0 +1,3 @@
+#%PAM-1.0
+# The lock screen asks for the same password as the login on a terminal
+auth include login

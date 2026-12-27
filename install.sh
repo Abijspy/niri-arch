@@ -128,7 +128,7 @@ choose_packages() { # required-only?
     local name group
     WANTED=("${GROUP_PACKAGES[required]}"); SKIPPED=()
     read -ra WANTED <<<"${WANTED[0]}"
-    if (( ! ${#PKGS[@]} )) && { (( BUILD )) || [[ ! -x "$HERE/prebuilt/desktop-dock" ]]; }; then
+    if (( ! ${#PKGS[@]} )) && { (( BUILD )) || [[ ! -x "$HERE/prebuilt/desktop-lock" ]]; }; then
         # rustup already provides Rust, and the rust package conflicts with it
         for name in ${GROUP_PACKAGES[build]}; do
             if [[ "$name" == rust ]] && command -v cargo >/dev/null; then continue; fi
@@ -249,7 +249,7 @@ install_apps() {
         --overwrite '/usr/share/sddm/themes/ridgeline/*' "${PKGS[@]}"; then PACKAGED=1; BINS=/usr/bin
     else warn "The packages could not be installed, so the apps are built here"; PKGS=(); build_studio; fi
 }
-prebuilt_works() { [[ -x "$HERE/prebuilt/desktop-dock" && -x "$HERE/prebuilt/desktop-studio" ]] && "$HERE/prebuilt/desktop-studio" --version &>/dev/null; }
+prebuilt_works() { [[ -x "$HERE/prebuilt/desktop-lock" && -x "$HERE/prebuilt/desktop-studio" ]] && "$HERE/prebuilt/desktop-studio" --version &>/dev/null; }
 
 build_studio() {
     if (( ! BUILD )) && prebuilt_works; then
@@ -304,15 +304,16 @@ copy_config() {
     (( DRY )) || cp -r "$saved/." "$CONF/"
     rm -rf "$saved"
     run mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
-    run rm -f "$HOME/.local/bin/desktop-studio" "$HOME/.local/bin/desktop-panel" "$HOME/.local/bin/desktop-dock" "$HOME/.local/share/applications/desktop-studio.desktop"
+    run rm -f "$HOME/.local/bin/desktop-studio" "$HOME/.local/bin/desktop-panel" "$HOME/.local/bin/desktop-dock" "$HOME/.local/bin/desktop-lock" "$HOME/.local/share/applications/desktop-studio.desktop"
     if (( PACKAGED )); then
         # The shortcuts, the bar and older settings of yours look in ~/.local/bin
-        for f in desktop-studio desktop-panel desktop-dock; do run ln -sf "/usr/bin/$f" "$HOME/.local/bin/$f"; done
+        for f in desktop-studio desktop-panel desktop-dock desktop-lock; do run ln -sf "/usr/bin/$f" "$HOME/.local/bin/$f"; done
         run rm -f "$HOME/.local/share/applications/$PANEL_ID.desktop" "$HOME/.local/share/applications/$DESKTOP_ID.desktop" "$HOME/.local/share/$ICONS/$DESKTOP_ID.svg"
     else
         run install -m755 "$BINS/desktop-studio" "$HOME/.local/bin/desktop-studio"
         run install -m755 "$BINS/desktop-panel" "$HOME/.local/bin/desktop-panel"
         run install -m755 "$BINS/desktop-dock" "$HOME/.local/bin/desktop-dock"
+        run install -m755 "$BINS/desktop-lock" "$HOME/.local/bin/desktop-lock"
         run install -Dm644 "$HERE/studio/data/icons/$DESKTOP_ID.svg" -t "$HOME/.local/share/$ICONS"
         if (( DRY )); then note "[dry run] add Desktop Studio and the calendar to the app menu"; else
             sed "s|^Exec=[^ ]*|Exec=\"$HOME/.local/bin/desktop-panel\"|" "$HERE/studio/data/$PANEL_ID.desktop" >"$HOME/.local/share/applications/$PANEL_ID.desktop"
@@ -419,7 +420,7 @@ restore() {
         if [[ "$d" == niri-arch-sddm ]] && (( ! SDDM )); then continue; fi
         if command -v pacman >/dev/null && installed "$d"; then root pacman -R --noconfirm "$d" || warn "$d could not be removed"; fi
     done
-    run rm -f "$HOME/.local/bin/nr-theme" "$HOME/.local/bin/nr-wallpaper" "$HOME/.local/bin/desktop-studio" "$HOME/.local/bin/desktop-panel" "$HOME/.local/bin/desktop-dock" \
+    run rm -f "$HOME/.local/bin/nr-theme" "$HOME/.local/bin/nr-wallpaper" "$HOME/.local/bin/desktop-studio" "$HOME/.local/bin/desktop-panel" "$HOME/.local/bin/desktop-dock" "$HOME/.local/bin/desktop-lock" \
         "$HOME/.local/share/applications/$PANEL_ID.desktop" "$HOME/.local/share/applications/$DESKTOP_ID.desktop" "$HOME/.local/share/$ICONS/$DESKTOP_ID.svg"
     f="$CONF/autostart/blueman.desktop"
     if [[ -f "$f" ]] && grep -q '^X-NiriArch=true' "$f"; then run rm -f "$f"; fi

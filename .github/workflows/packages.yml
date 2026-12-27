@@ -89,13 +89,18 @@ jobs:
           sudo -Hu tester bash -c '
             set -e; cd
             niri validate
-            for name in desktop-studio desktop-panel desktop-dock; do [[ "$(readlink -f ~/.local/bin/$name)" == /usr/bin/$name ]]; done
+            for name in desktop-studio desktop-panel desktop-dock desktop-lock; do [[ "$(readlink -f ~/.local/bin/$name)" == /usr/bin/$name ]]; done
             ~/.local/bin/desktop-studio --version
             grep -x Hidden=true ~/.config/autostart/blueman.desktop
             head -n1 ~/.config/xdg-terminals.list | grep foot
             [[ "$(xdg-mime query default inode/directory)" == thunar.desktop ]]
             [[ "$(xdg-mime query default x-scheme-handler/https)" == firefox.desktop ]]'
           for name in DesktopStudio SddmStudio; do test -f /usr/share/icons/hicolor/scalable/apps/io.github.abijspy.$name.svg; done
+          # The lock screen must take the right password, and only that one
+          echo 'tester:Right 1 päss' | chpasswd
+          sudo -Hu tester bash -c 'echo "Right 1 päss" | desktop-lock --test-password'
+          if sudo -Hu tester bash -c 'echo wrong | desktop-lock --test-password'; then echo "::error::A wrong password unlocks the screen"; exit 1; fi
+          sudo -Hu tester bash -c 'echo "Right 1 päss" | desktop-lock --test-password'
           # The programs behind the settings pages and the bar
           for name in fakeroot checkupdates paccache lspci pactl wpctl nmcli bluetoothctl brightnessctl powerprofilesctl \
             gsettings cliphist satty tesseract wtype wlsunset playerctl btop awk pgrep flock lsblk; do

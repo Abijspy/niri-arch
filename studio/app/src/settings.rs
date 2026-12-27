@@ -213,8 +213,9 @@ pub static SCHEMA: &[Setting] = &[
     s("Power", "When you step away", "screen_off_after", Int(0, 600), "6", "Turn the screen off after (minutes)", "0 means never."),
     s("Power", "When you step away", "sleep_after", Int(0, 600), "0", "Sleep after (minutes)", "0 means never."),
     s("Power", "When you step away", "lock_on_sleep", Bool, "true", "Lock the screen before sleeping", ""),
+    s("Power", "When you step away", "lock_look", Choice(&["login screen", "desktop"]), "login screen", "The lock screen looks like", "Wallpaper and colors of the login screen or of your desktop. The layout is the login screen's: change it in SDDM Studio."),
     s("Power", "When you step away", "power_key", Choice(&["sleep", "shut down"]), "sleep", "Power button", ""),
-    s("Power", "Run a command", "lid_close", Text, "", "When the lid closes", "For example: swaylock -f"),
+    s("Power", "Run a command", "lid_close", Text, "", "When the lid closes", "For example: ~/.config/niri-arch/bin/nr-lock"),
     s("Power", "Run a command", "lid_open", Text, "", "When the lid opens", ""),
     s("Power", "Run a command", "tablet_on", Text, "", "When it turns into a tablet", "For computers that fold over."),
     s("Power", "Run a command", "tablet_off", Text, "", "When it turns back into a laptop", ""),
@@ -864,7 +865,7 @@ pub fn rofi(d: &Data) -> Res<String> {
 pub fn swayidle(d: &Data) -> Res<String> {
     let mut rows = vec![];
     for (key, action) in [
-        ("lock_after", "'swaylock -f'"),
+        ("lock_after", "'~/.config/niri-arch/bin/nr-lock'"),
         ("screen_off_after", "'niri msg action power-off-monitors' resume 'niri msg action power-on-monitors'"),
         ("sleep_after", "'systemctl suspend'"),
     ] {
@@ -874,9 +875,11 @@ pub fn swayidle(d: &Data) -> Res<String> {
         }
     }
     if d.on("lock_on_sleep") {
-        rows.push("before-sleep 'swaylock -f'".into());
+        rows.push("before-sleep '~/.config/niri-arch/bin/nr-lock'".into());
     }
-    rows.push("lock 'swaylock -f'".into());
+    rows.push("lock '~/.config/niri-arch/bin/nr-lock'".into());
+    // The way out if the password isn't taken: loginctl unlock-session, from another terminal
+    rows.push("unlock 'pkill -USR1 -x \"desktop-lock|swaylock\"'".into());
     Ok(rows.join("\n") + "\n")
 }
 

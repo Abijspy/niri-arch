@@ -55,10 +55,21 @@ dependencies = [
 
 [[package]]
 name = "desktop-dock"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "gtk4",
  "gtk4-layer-shell",
+ "serde_json",
+ "studio",
+]
+
+[[package]]
+name = "desktop-lock"
+version = "1.8.0"
+dependencies = [
+ "gtk4",
+ "gtk4-session-lock",
+ "libc",
  "serde_json",
  "studio",
 ]
@@ -425,6 +436,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "gtk4-session-lock"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "933f747f4f7d64030f8197a0b1a143ab9f16c67f9c29b26baec8c05978e2af44"
+dependencies = [
+ "gdk4",
+ "glib",
+ "glib-sys",
+ "gtk4",
+ "gtk4-session-lock-sys",
+ "libc",
+]
+
+[[package]]
+name = "gtk4-session-lock-sys"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65ae266bf7f2bee49e117d51cee4970475c41056ce7cd12d3ebb9ecce0486a74"
+dependencies = [
+ "gdk4-sys",
+ "glib-sys",
+ "gobject-sys",
+ "gtk4-sys",
+ "libc",
+ "system-deps",
+]
+
+[[package]]
 name = "gtk4-sys"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -575,7 +614,7 @@ checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
 
 [[package]]
 name = "sddm-studio-helper"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "base64",
  "serde_json",
@@ -649,7 +688,7 @@ checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 
 [[package]]
 name = "studio"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "glib",
  "gtk4",

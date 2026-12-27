@@ -1,9 +1,9 @@
 [workspace]
-members = ["app", "dock", "helper"]
+members = ["app", "dock", "helper", "lock"]
 resolver = "2"
 
 [workspace.package]
-version = "1.7.1"
+version = "1.8.0"
 edition = "2021"
 license = "MIT"
 rust-version = "1.89"

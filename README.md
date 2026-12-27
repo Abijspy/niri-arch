@@ -157,6 +157,8 @@ You can't block or remove your own account, or take the administrator role from 
 
 The installer offers kitty, foot, Alacritty and Ghostty as terminal. foot, Alacritty and Ghostty follow the theme if they had no config before; their other settings are in their own config. kitty and Nautilus are always installed, because the settings apps and file dialogs use them.
 
+**The lock screen** (`Super+Alt+L`) looks like the login screen, so its layout, clock, wallpaper and colors come from SDDM Studio. For your desktop's wallpaper and colors instead, see System > Power. It is a program of its own, `desktop-lock`; swaylock is there in case it stops. If your password isn't taken, press `Ctrl+Alt+F3`, log in there and run `pkill -USR1 desktop-lock`, then go back with `Ctrl+Alt+F1` or `F2`.
+
 **Default apps** also covers any other file type: type its ending and choose an app. `Mod+Return`, `Mod+E` and `Mod+B` open the terminal, file manager and browser you choose there.
 
 `Ctrl+F` searches everything. Pages for the running system apply right away; the others have **Save** and **Undo last save**, up to 20 steps.

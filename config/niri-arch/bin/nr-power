@@ -18,7 +18,7 @@ confirm() {
 }
 
 case "$choice" in
-    0) swaylock -f ;;
+    0) "$(dirname "$(readlink -f "$0")")/nr-lock" ;;
     1) systemctl suspend ;;
     2) if confirm 'Log out';   then niri msg action quit --skip-confirmation; fi ;;
     3) if confirm 'Restart';   then systemctl reboot; fi ;;

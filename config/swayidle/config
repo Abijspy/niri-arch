@@ -1,4 +1,5 @@
-timeout 300 'swaylock -f'
+timeout 300 '~/.config/niri-arch/bin/nr-lock'
 timeout 360 'niri msg action power-off-monitors' resume 'niri msg action power-on-monitors'
-before-sleep 'swaylock -f'
-lock 'swaylock -f'
+before-sleep '~/.config/niri-arch/bin/nr-lock'
+lock '~/.config/niri-arch/bin/nr-lock'
+unlock 'pkill -USR1 -x "desktop-lock|swaylock"'
