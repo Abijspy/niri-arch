@@ -101,6 +101,8 @@ jobs:
           sudo -Hu tester bash -c 'echo "Right 1 päss" | desktop-lock --test-password'
           if sudo -Hu tester bash -c 'echo wrong | desktop-lock --test-password'; then echo "::error::A wrong password unlocks the screen"; exit 1; fi
           sudo -Hu tester bash -c 'echo "Right 1 päss" | desktop-lock --test-password'
+          # Log messages come first here, as they do inside a session. The About page looks for this line
+          JOURNAL_STREAM=1:1 waybar --version | tee /dev/stderr | grep -E '^Waybar v[0-9]+[.][0-9]+'
           # The programs behind the settings pages and the bar
           for name in fakeroot checkupdates paccache lspci pactl wpctl nmcli bluetoothctl brightnessctl powerprofilesctl \
             gsettings cliphist satty tesseract wtype wlsunset playerctl btop awk pgrep flock lsblk; do
